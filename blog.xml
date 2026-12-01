@@ -10,7 +10,844 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Sun, 22 Nov 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Tue, 01 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>PDP and ICE plots: how does the model use a feature?</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/thumbnail.png" class="img-fluid"></p>
+<p>In April 2025 I did a live session on Curso-R’s YouTube channel about partial dependence plots (PDP) and individual conditional expectation (ICE) plots. It’s in Portuguese, and it follows an earlier session about SHAP values. This post is the written version, with the <a href="https://github.com/Athospd/onevstwomodels">code from the session</a> cleaned up and rerun.</p>
+<div class="quarto-video ratio ratio-16x9"><iframe data-external="1" src="https://www.youtube.com/embed/Q9si0GnwEqg" title="" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen=""></iframe></div>
+<section id="why-look-past-shap" class="level2">
+<h2 class="anchored" data-anchor-id="why-look-past-shap">Why look past SHAP</h2>
+<p>SHAP is what I use day to day to see which features matter. But at work the next question is often about direction: does the model move the way we expect when a feature changes? In credit, for example, more simulated loan requests should mean a higher predicted default risk. A descriptive table may say so, while the model, perhaps overfitted, does something else. Checking that is a consistency test, and sometimes it teaches you something about the data.</p>
+<p>SHAP dependence plots can answer that, but not always. In the previous session I showed a case where the plot was a shapeless cloud. PDP and ICE plots are another way to look at the same question, and they are simple enough to build by hand.</p>
+</section>
+<section id="a-simulated-example" class="level2">
+<h2 class="anchored" data-anchor-id="a-simulated-example">A simulated example</h2>
+<p>A simulation is the best place to start, because we know the true answer. <code>x1</code> is the most important feature, and its effect on the target depends on a categorical feature, <code>type</code>:</p>
+<ul>
+<li>type 1: <code>x1</code> has no effect (a flat line);</li>
+<li>type 2: a parabola, <img src="https://latex.codecogs.com/png.latex?4%20x_1%20(1%20-%20x_1)">;</li>
+<li>type 3: a straight line, <img src="https://latex.codecogs.com/png.latex?-1%20+%202%20x_1">.</li>
+</ul>
+<p><code>x2</code> to <code>x5</code> have small linear effects, and <code>x6</code> to <code>x10</code> are noise.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(tidymodels)</span>
+<span id="cb1-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(shapviz)</span>
+<span id="cb1-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(DALEXtra)</span>
+<span id="cb1-4"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_set</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>))</span>
+<span id="cb1-5"></span>
+<span id="cb1-6"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">123</span>)</span>
+<span id="cb1-7">n <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10000</span></span>
+<span id="cb1-8">data <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tibble</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sample</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, n, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">replace =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb1-9">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">bind_cols</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as_tibble</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">setNames</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">replicate</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">runif</span>(n), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">simplify =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">FALSE</span>), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste0</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"x"</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>)))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb1-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(</span>
+<span id="cb1-11">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">target =</span> (type <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> x1) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb1-12">      (type <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x1) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb1-13">      <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.01</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x2 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x3 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.01</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x4 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.001</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x5</span>
+<span id="cb1-14">  )</span></code></pre></div></div>
+</div>
+<p>An xgboost model fits it almost perfectly:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">123</span>)</span>
+<span id="cb2-2">split <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">initial_split</span>(data, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">prop =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>)</span>
+<span id="cb2-3">train <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">training</span>(split)</span>
+<span id="cb2-4">test <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">testing</span>(split)</span>
+<span id="cb2-5"></span>
+<span id="cb2-6">fit_xgb <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">workflow</span>(</span>
+<span id="cb2-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">recipe</span>(target <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> ., <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> train),</span>
+<span id="cb2-8">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">boost_tree</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"regression"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">trees =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">900</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">tree_depth =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">learn_rate =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.01</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-9">    <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"xgboost"</span>)</span>
+<span id="cb2-10">) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit</span>(train)</span>
+<span id="cb2-12"></span>
+<span id="cb2-13"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(fit_xgb, test) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-14">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">bind_cols</span>(test) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-15">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rmse</span>(target, .pred)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 1 × 3
+  .metric .estimator .estimate
+  &lt;chr&gt;   &lt;chr&gt;          &lt;dbl&gt;
+1 rmse    standard     0.00844</code></pre>
+</div>
+</div>
+</section>
+<section id="what-shap-says" class="level2">
+<h2 class="anchored" data-anchor-id="what-shap-says">What SHAP says</h2>
+<p>SHAP gets the importance right: <code>type</code> and <code>x1</code> first, then <code>x3</code>, then the rest.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb4-2">X <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> test <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">slice_sample</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">n =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2000</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>target)</span>
+<span id="cb4-3">shap <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">shapviz</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">extract_fit_engine</span>(fit_xgb), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">X_pred =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.matrix</span>(X), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">X =</span> X)</span>
+<span id="cb4-4"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sv_importance</span>(shap, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">max_display =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>)</span></code></pre></div></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index_files/figure-html/unnamed-chunk-3-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The dependence plot for <code>x1</code>, coloured by <code>type</code>, is less faithful:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sv_dependence</span>(shap, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"x1"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">color_var =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"type"</span>)</span></code></pre></div></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Here it isn’t a cloud, but it gives <code>x1</code> a rising effect for type 1, where <code>x1</code> does nothing. SHAP splits the effect of the interaction between <code>x1</code> and <code>type</code>, so part of what belongs to type 2 and 3 shows up in the type 1 rows. If you read the plot as “how <code>x1</code> moves the prediction for type 1”, you get the wrong answer.</p>
+</section>
+<section id="ceteris-paribus-by-hand" class="level2">
+<h2 class="anchored" data-anchor-id="ceteris-paribus-by-hand">Ceteris paribus, by hand</h2>
+<p>The idea behind PDP and ICE fits in a few lines. Take one row of the data, keep every feature fixed except <code>x1</code>, replace <code>x1</code> with a grid of values, and ask the model for a prediction at each one. Economists call this <em>ceteris paribus</em>: all else equal.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">one_row <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> data <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">slice</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(type, x1, x2, x3, target)</span>
+<span id="cb6-2">one_row</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 1 × 5
+   type    x1    x2    x3 target
+  &lt;int&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;
+1     3 0.732 0.342 0.552  0.528</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">profile <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> data <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">slice</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>x1) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cross_join</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tibble</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x1 =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.1</span>)))</span>
+<span id="cb8-5">profile<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>pred <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(fit_xgb, profile)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>.pred</span>
+<span id="cb8-6">profile <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(type, x1, pred)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 11 × 3
+    type    x1    pred
+   &lt;int&gt; &lt;dbl&gt;   &lt;dbl&gt;
+ 1     3   0   -0.924 
+ 2     3   0.1 -0.732 
+ 3     3   0.2 -0.529 
+ 4     3   0.3 -0.344 
+ 5     3   0.4 -0.138 
+ 6     3   0.5  0.0679
+ 7     3   0.6  0.251 
+ 8     3   0.7  0.461 
+ 9     3   0.8  0.671 
+10     3   0.9  0.856 
+11     3   1    1.05  </code></pre>
+</div>
+</div>
+<p>That row is type 3, and its predictions trace the straight line, from about -1 to 1. One row becomes 11 rows: the model’s answer to “what if <code>x1</code> were this value?”.</p>
+</section>
+<section id="ice-and-pdp" class="level2">
+<h2 class="anchored" data-anchor-id="ice-and-pdp">ICE and PDP</h2>
+<p>Do the same for 40 rows and draw one line per row: that’s an ICE plot. ICE stands for <em>individual conditional expectation</em> (<a href="https://arxiv.org/abs/1309.6392">Goldstein et al., 2015</a>). The PDP is the average of those lines.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">42</span>)</span>
+<span id="cb10-2">ice <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> data <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">slice_sample</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">n =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">.row =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">row_number</span>(), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">group =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sample</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"C"</span>), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">n</span>(), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">replace =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>x1) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cross_join</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tibble</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x1 =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.05</span>)))</span>
+<span id="cb10-7">ice<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>pred <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(fit_xgb, ice)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>.pred</span>
+<span id="cb10-8">pdp <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> ice <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">pred =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mean</span>(pred), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">.by =</span> x1)</span>
+<span id="cb10-9"></span>
+<span id="cb10-10"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(ice, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(x1, pred)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">group =</span> .row), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> pdp, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"firebrick"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"prediction"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ICE curves (grey) and their average, the PDP (red)"</span>)</span></code></pre></div></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The PDP alone, the red line, is misleading here: an average of a flat line, a parabola and a straight line, which matches none of them. The ICE curves show that there are three different shapes.</p>
+</section>
+<section id="finding-the-interaction" class="level2">
+<h2 class="anchored" data-anchor-id="finding-the-interaction">Finding the interaction</h2>
+<p>That is what I like most about ICE plots. Trees find interactions, but they don’t tell you which ones. When the ICE curves fall into groups, some feature probably changes how <code>x1</code> works. To find it, colour the curves by candidate features.</p>
+<p>Below, <code>group</code> is a random label I made up, and <code>type</code> is the real one:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(patchwork)</span>
+<span id="cb11-2">ice_by <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(var) {</span>
+<span id="cb11-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(ice, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(x1, pred, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">group =</span> .row, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(.data[[var]]))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb11-4">    <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb11-5">    <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"prediction"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> var)</span>
+<span id="cb11-6">}</span>
+<span id="cb11-7"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ice_by</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"group"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ice_by</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"type"</span>)</span></code></pre></div></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index_files/figure-html/unnamed-chunk-7-1.png" class="img-fluid figure-img" width="960"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Every colour of <code>group</code> appears in all three shapes, so it explains nothing. <code>type</code> separates them perfectly. It’s a manual search, but it describes what the model learned: if it’s type 1, <code>x1</code> doesn’t matter; type 2, a parabola; type 3, a straight line.</p>
+</section>
+<section id="with-dalex" class="level2">
+<h2 class="anchored" data-anchor-id="with-dalex">With DALEX</h2>
+<p>You don’t need to do it by hand. <a href="https://github.com/ModelOriented/DALEX">DALEX</a> builds these plots for you, and <a href="https://github.com/ModelOriented/DALEXtra">DALEXtra</a> has <code>explain_tidymodels()</code> for tidymodels workflows. <code>model_profile()</code> computes the profiles, and <code>groups</code> splits the PDP by a feature:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1">explainer <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">explain_tidymodels</span>(</span>
+<span id="cb12-2">  fit_xgb,</span>
+<span id="cb12-3">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(data, <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>target),</span>
+<span id="cb12-4">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> data<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>target,</span>
+<span id="cb12-5">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"type"</span>,</span>
+<span id="cb12-6">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">verbose =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">FALSE</span></span>
+<span id="cb12-7">)</span>
+<span id="cb12-8"></span>
+<span id="cb12-9"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb12-10">pdp_by_type <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">model_profile</span>(explainer, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">variables =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"x1"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">N =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">500</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">groups =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"type"</span>)</span>
+<span id="cb12-11"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plot</span>(pdp_by_type)</span></code></pre></div></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index_files/figure-html/unnamed-chunk-8-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p><code>type_1</code>, <code>type_2</code> and <code>type_3</code> are the flat line, the parabola and the straight line we simulated.</p>
+</section>
+<section id="real-data-iris" class="level2">
+<h2 class="anchored" data-anchor-id="real-data-iris">Real data: iris</h2>
+<p>Real data is rarely this neat. With a random forest on <code>iris</code>, each curve is the predicted probability of one species as a measurement changes:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">123</span>)</span>
+<span id="cb13-2">iris_split <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">initial_split</span>(iris, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">prop =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.8</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">strata =</span> Species)</span>
+<span id="cb13-3">fit_rf <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">workflow</span>(Species <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> ., <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rand_forest</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">trees =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"classification"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ranger"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb13-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">training</span>(iris_split))</span>
+<span id="cb13-5"></span>
+<span id="cb13-6">explainer_rf <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">explain_tidymodels</span>(</span>
+<span id="cb13-7">  fit_rf,</span>
+<span id="cb13-8">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(iris, <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>Species),</span>
+<span id="cb13-9">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> iris<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>Species,</span>
+<span id="cb13-10">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rf"</span>,</span>
+<span id="cb13-11">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">verbose =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">FALSE</span></span>
+<span id="cb13-12">)</span>
+<span id="cb13-13"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plot</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">model_profile</span>(explainer_rf))</span></code></pre></div></div>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="672"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>Petal length and width move the predictions a lot: short petals mean setosa, medium ones versicolor, long ones virginica. The sepal measurements barely change anything.</p>
+</section>
+<section id="how-i-use-it" class="level2">
+<h2 class="anchored" data-anchor-id="how-i-use-it">How I use it</h2>
+<p>I see PDP and ICE plots as a complement, not a replacement. First I check that the model isn’t overfitted, that it’s stable over time, and that the SHAP importance makes sense. Then I use PDP and ICE to go further: is each feature moving in a sensible direction? Are there interactions I didn’t know about? Do they make sense, or do they point to a bias in how the data was collected?</p>
+<p>They also give you a careful way to explain a model to someone else. You talk about the model, not about the world. For example: “in São Paulo, our score gets worse linearly with the credit card limit; in another state it follows a curve; in a third, the limit doesn’t change the score”. That’s a description of what the model does, with no causal claim, which is the kind of claim I avoid. It’s a good basis for a conversation with a colleague or a slide in a presentation, and it can show you a hole in the model.</p>
+<p>To learn more, the <a href="https://ema.drwhy.ai/">Explanatory Model Analysis</a> book by the DALEX authors covers <a href="https://ema.drwhy.ai/ceterisParibus.html">ceteris paribus profiles</a>, <a href="https://ema.drwhy.ai/partialDependenceProfiles.html">partial dependence</a> and other methods.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <category>interpretability</category>
+  <category>xgboost</category>
+  <category>tidymodels</category>
+  <category>r</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/</guid>
+  <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>targetsboard 0.1.0: a live view of your {targets} pipeline</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -10555,452 +11392,6 @@ font-style: inherit;">"resposta"</span>)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/</guid>
   <pubDate>Sat, 29 Jul 2017 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/what_if_i_told_you.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>WoE in R with tidywoe</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2017-07-06-tidywoe/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>WoE (weight of evidence) is a tool widely used in logistic regression applications, mainly in credit scoring. Simply put, it turns categories into numbers that reflect the difference between them by how well they separate <strong>Y = 1</strong> from <strong>Y = 0</strong>.</p>
-<p>If you don’t know what it is yet or want to read more about it, here is a text I enjoyed reading:</p>
-<ul>
-<li><a href="http://multithreaded.stitchfix.com/blog/2015/08/13/weight-of-evidence/">Data Exploration with Weight of Evidence and Information Value in R</a></li>
-</ul>
-<p>The author of this text is Kim Larsen, creator of the <a href="https://cran.r-project.org/web/packages/Information/index.html">Information</a> package, which is complete and full of sophisticated tools around WoE. However, in my day-to-day work every now and then I had to write my own routines to build the WoE versions of my variables, even with several complete packages available. The main reason was that they weren’t very practical and didn’t fit the tidyverse philosophy. So I ended up gathering these routines into a package called <code>tidywoe</code> and putting it out there. The idea is to help the analyst gain time, readability and reproducibility. Here is how to use it.</p>
-<section id="installation" class="level2">
-<h2 class="anchored" data-anchor-id="installation">Installation</h2>
-<p>To install it, just run the code below.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># install.packages("devtools")</span></span>
-<span id="cb1-2">devtools<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">install_github</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"athospd/tidywoe"</span>)</span></code></pre></div></div>
-</div>
-</section>
-<section id="data-and-packages-for-the-examples" class="level2">
-<h2 class="anchored" data-anchor-id="data-and-packages-for-the-examples">Data and packages for the examples</h2>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(forcats)</span>
-<span id="cb2-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(ggplot2)</span>
-<span id="cb2-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(dplyr)</span>
-<span id="cb2-4"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidywoe)</span>
-<span id="cb2-5"></span>
-<span id="cb2-6"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># install.packages("FactoMineR")</span></span>
-<span id="cb2-7"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">data</span>(tea, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">package =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"FactoMineR"</span>)</span>
-<span id="cb2-8">tea_mini <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> tea <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(breakfast, how, where, price)</span></code></pre></div></div>
-</div>
-</section>
-<section id="how-to-use" class="level2">
-<h2 class="anchored" data-anchor-id="how-to-use">How to use</h2>
-<p>There are two functions that matter: - <code>add_woe()</code> - adds the woe’s to a data frame. - <code>woe_dictionary()</code> - creates a dictionary that maps the categories to their woe’s.</p>
-<section id="add_woe" class="level3">
-<h3 class="anchored" data-anchor-id="add_woe">add_woe()</h3>
-<p>The <code>add_woe()</code> function adds the WoE versions of the variables to your data sample.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">tea_mini <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">add_woe</span>(breakfast)</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 17%">
-<col style="width: 10%">
-<col style="width: 15%">
-<col style="width: 14%">
-<col style="width: 14%">
-<col style="width: 14%">
-<col style="width: 14%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">breakfast</th>
-<th style="text-align: left;">how</th>
-<th style="text-align: left;">where</th>
-<th style="text-align: left;">price</th>
-<th style="text-align: right;">how_woe</th>
-<th style="text-align: right;">where_woe</th>
-<th style="text-align: right;">price_woe</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_unknown</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">-0.2564295</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_variable</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.1872882</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Not.breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_variable</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.1872882</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Not.breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_variable</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.1872882</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>You can pick the variables you want by selecting them just like in <code>dplyr::select()</code>.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">tea_mini <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">add_woe</span>(breakfast, where<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>price)</span></code></pre></div></div>
-</div>
-</section>
-<section id="woe_dictionary" class="level3">
-<h3 class="anchored" data-anchor-id="woe_dictionary">woe_dictionary()</h3>
-<p>The <code>woe_dictionary()</code> function is one of the two parts needed to make <code>add_woe()</code> work (the other part is the data). It builds the dictionary of categories and their respective woe’s.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">tea_mini <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">woe_dictionary</span>(breakfast)</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 8%">
-<col style="width: 18%">
-<col style="width: 5%">
-<col style="width: 11%">
-<col style="width: 15%">
-<col style="width: 11%">
-<col style="width: 15%">
-<col style="width: 10%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">variable</th>
-<th style="text-align: left;">explanatory</th>
-<th style="text-align: right;">n_tot</th>
-<th style="text-align: right;">n_breakfast</th>
-<th style="text-align: right;">n_Not.breakfast</th>
-<th style="text-align: right;">p_breakfast</th>
-<th style="text-align: right;">p_Not.breakfast</th>
-<th style="text-align: right;">woe</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">how</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: right;">170</td>
-<td style="text-align: right;">80</td>
-<td style="text-align: right;">90</td>
-<td style="text-align: right;">0.5555556</td>
-<td style="text-align: right;">0.5769231</td>
-<td style="text-align: right;">-0.0377403</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">how</td>
-<td style="text-align: left;">tea bag+unpackaged</td>
-<td style="text-align: right;">94</td>
-<td style="text-align: right;">50</td>
-<td style="text-align: right;">44</td>
-<td style="text-align: right;">0.3472222</td>
-<td style="text-align: right;">0.2820513</td>
-<td style="text-align: right;">0.2078761</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">how</td>
-<td style="text-align: left;">unpackaged</td>
-<td style="text-align: right;">36</td>
-<td style="text-align: right;">14</td>
-<td style="text-align: right;">22</td>
-<td style="text-align: right;">0.0972222</td>
-<td style="text-align: right;">0.1410256</td>
-<td style="text-align: right;">-0.3719424</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">where</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: right;">192</td>
-<td style="text-align: right;">90</td>
-<td style="text-align: right;">102</td>
-<td style="text-align: right;">0.6250000</td>
-<td style="text-align: right;">0.6538462</td>
-<td style="text-align: right;">-0.0451204</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</section>
-<section id="using-a-custom-dictionary" class="level3">
-<h3 class="anchored" data-anchor-id="using-a-custom-dictionary">Using a custom dictionary</h3>
-<p>Often we want to adjust some woe values by hand to fix the order of the effects of a given ordinal variable. That’s why <code>add_woe()</code> can take a dictionary passed by the user. This is done through the <code>.woe_dictionary</code> argument.</p>
-<p>The easiest way to do this is to build an initial dictionary with <code>woe_dictionary()</code> and then change its values to get the adjustments you want. Example:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Build an initial dictionary</span></span>
-<span id="cb6-2">tea_mini_woe_dic <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> tea_mini <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">woe_dictionary</span>(breakfast)</span>
-<span id="cb6-3"></span>
-<span id="cb6-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Tweak the woes a little</span></span>
-<span id="cb6-5">tea_mini_woe_dic_arrumado <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> tea_mini_woe_dic <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">woe =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">if_else</span>(explanatory <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"p_unknown"</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, woe))</span>
-<span id="cb6-6"></span>
-<span id="cb6-7"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Pass this dictionary to add_woe()</span></span>
-<span id="cb6-8">tea_mini <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">add_woe</span>(breakfast, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.woe_dictionary =</span> tea_mini_woe_dic_arrumado)</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 18%">
-<col style="width: 10%">
-<col style="width: 15%">
-<col style="width: 14%">
-<col style="width: 14%">
-<col style="width: 14%">
-<col style="width: 12%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">breakfast</th>
-<th style="text-align: left;">how</th>
-<th style="text-align: left;">where</th>
-<th style="text-align: left;">price</th>
-<th style="text-align: right;">how_woe</th>
-<th style="text-align: right;">where_woe</th>
-<th style="text-align: right;">price_woe</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_unknown</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.0000000</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_variable</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.1872882</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Not.breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_variable</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.1872882</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">Not.breakfast</td>
-<td style="text-align: left;">tea bag</td>
-<td style="text-align: left;">chain store</td>
-<td style="text-align: left;">p_variable</td>
-<td style="text-align: right;">-0.0377403</td>
-<td style="text-align: right;">-0.0451204</td>
-<td style="text-align: right;">0.1872882</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</section>
-</section>
-<section id="exploration-example" class="level2">
-<h2 class="anchored" data-anchor-id="exploration-example">Exploration example</h2>
-<p><code>woe_dictionary()</code> returns a tidy table, very convenient for further exploration. For example, the table is ready for ggplot.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1">tea_mini_woe_dic_arrumado <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb7-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">explanatory =</span> explanatory <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> as.factor <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fct_reorder</span>(woe)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb7-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(variable <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%in%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"price"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"how"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb7-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb7-5">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_bar</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> explanatory, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> woe), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">stat =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"identity"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb7-6">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span>variable, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">scales =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"free_x"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb7-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">axis.text.x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_text</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">angle =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">30</span>))</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-07-06-tidywoe/index_files/figure-html/unnamed-chunk-12-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>Here is the <a href="https://github.com/Athospd/tidywoe">package’s github</a> for contributions. I still plan to add a lot of new stuff to the package.</p>
-<p>Cheers</p>
-
-
-</section>
-
- ]]></description>
-  <category>tutorials</category>
-  <category>woe</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2017-07-06-tidywoe/</guid>
-  <pubDate>Thu, 06 Jul 2017 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2017-07-06-tidywoe/tidywoe_hex2.webp" medium="image" type="image/webp"/>
 </item>
 </channel>
 </rss>

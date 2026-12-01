@@ -434,137 +434,74 @@
     "text": "Publications\n\nABJ & CNJ (2015). Time of the processes related to adoption in Brazil (in Portuguese). Report\nABJ (2014). The value of the cause and the value granted by moral damages in Special Civil Courts (in Portuguese)."
   },
   {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html",
+    "title": "PDP and ICE plots: how does the model use a feature?",
     "section": "",
-    "text": "A {targets} pipeline makes an analysis easier to reproduce: each target is a named step, dependencies form a graph, and cached results let tar_make() focus work where it is needed. But when a pipeline is running, it can still be useful to see its state, understand what changed, and trace a warning or error back to the code that produced it.\nThat is the problem I wanted to explore with targetsboard, a graphical companion for authors of {targets} pipelines. I have released its first version, v0.1.0. This post is a short introduction for researchers, data scientists and data engineers who already use targets or are curious about making analytical workflows easier to inspect and operate.\nThe package is still experimental and at an early stage. The board is intended to help you understand a pipeline while working on it; it does not replace the pipeline script, the store, version control, or the decisions that make an analysis reproducible."
+    "text": "In April 2025 I did a live session on Curso-R’s YouTube channel about partial dependence plots (PDP) and individual conditional expectation (ICE) plots. It’s in Portuguese, and it follows an earlier session about SHAP values. This post is the written version, with the code from the session cleaned up and rerun."
   },
   {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "What the board shows",
-    "text": "What the board shows\ntargetsboard draws the pipeline as a directed graph. Nodes show whether targets are up to date, outdated, running or in error. Focus a target to see its place in the dependency graph and preview its value. The board also surfaces warnings and errors, with supporting information such as a traceback and code you can use to reproduce or debug a target.\n\n\n\ntargetsboard while a pipeline is running: target statuses are visible in the graph, and the selected problem shows its error, traceback and reproducible code in the side pane.\n\n\nThis view connects a few familiar reproducibility and MLOps concerns to the work of an R analysis: lineage is visible in the dependency graph, run status is visible as work progresses, and debugging context is attached to the target that needs attention. The graph is a way to inspect the pipeline, not a substitute for recording code, data inputs and environment details in your project."
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#why-look-past-shap",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#why-look-past-shap",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "Why look past SHAP",
+    "text": "Why look past SHAP\nSHAP is what I use day to day to see which features matter. But at work the next question is often about direction: does the model move the way we expect when a feature changes? In credit, for example, more simulated loan requests should mean a higher predicted default risk. A descriptive table may say so, while the model, perhaps overfitted, does something else. Checking that is a consistency test, and sometimes it teaches you something about the data.\nSHAP dependence plots can answer that, but not always. In the previous session I showed a case where the plot was a shapeless cloud. PDP and ICE plots are another way to look at the same question, and they are simple enough to build by hand."
   },
   {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "Try it with an existing project",
-    "text": "Try it with an existing project\nInstall the released package from GitHub:\nremotes::install_github(\"Athospd/targetsboard@v0.1.0\")\nOpen an R session in a project that already has a {targets} pipeline, then start the board:\nlibrary(targetsboard)\n\napp &lt;- tar_board()\ntar_board() starts the board in a background R process and opens it in your browser. It uses the targets script and store configured for the current project, just as tar_watch() does. You can then run the pipeline from R as usual:\ntargets::tar_make()\nAs targets run, watch their statuses update on the graph. Select a node to inspect its dependencies and value. If something warns or errors, open its problem details to review the message and traceback, then use the provided code to reproduce the target or start a debug run.\nYou can also start a run from the board. Run all builds the pipeline; target menus and selection let you run or invalidate a target, or work with a group. The Problems and Log tabs collect issues and output from the latest board run. The board’s run controls include options to continue after errors or treat warnings as errors, which can help reveal multiple issues or stop at a warning with a debugging workspace.\nWhen you are finished, close the board with its power button or stop its background process from R:\napp$kill()\nThe pipeline remains defined by your targets project. targetsboard does not silently rewrite _targets.R; the controls start runs or invalidation through targets and help you inspect what happened. This keeps the project script as the place to review how the analysis is built."
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#a-simulated-example",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#a-simulated-example",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "A simulated example",
+    "text": "A simulated example\nA simulation is the best place to start, because we know the true answer. x1 is the most important feature, and its effect on the target depends on a categorical feature, type:\n\ntype 1: x1 has no effect (a flat line);\ntype 2: a parabola, \\(4 x_1 (1 - x_1)\\);\ntype 3: a straight line, \\(-1 + 2 x_1\\).\n\nx2 to x5 have small linear effects, and x6 to x10 are noise.\n\nlibrary(tidymodels)\nlibrary(shapviz)\nlibrary(DALEXtra)\ntheme_set(theme_minimal(14))\n\nset.seed(123)\nn &lt;- 10000\ndata &lt;- tibble(type = sample(1:3, n, replace = TRUE)) |&gt;\n  bind_cols(as_tibble(setNames(replicate(10, runif(n), simplify = FALSE), paste0(\"x\", 1:10)))) |&gt;\n  mutate(\n    target = (type == 2) * 4 * x1 * (1 - x1) +\n      (type == 3) * (-1 + 2 * x1) +\n      0.01 * x2 + 0.1 * x3 + 0.01 * x4 + 0.001 * x5\n  )\n\nAn xgboost model fits it almost perfectly:\n\nset.seed(123)\nsplit &lt;- initial_split(data, prop = 0.3)\ntrain &lt;- training(split)\ntest &lt;- testing(split)\n\nfit_xgb &lt;- workflow(\n  recipe(target ~ ., data = train),\n  boost_tree(mode = \"regression\", trees = 900, tree_depth = 8, learn_rate = 0.01) |&gt;\n    set_engine(\"xgboost\")\n) |&gt;\n  fit(train)\n\npredict(fit_xgb, test) |&gt;\n  bind_cols(test) |&gt;\n  rmse(target, .pred)\n\n# A tibble: 1 × 3\n  .metric .estimator .estimate\n  &lt;chr&gt;   &lt;chr&gt;          &lt;dbl&gt;\n1 rmse    standard     0.00844"
   },
   {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "See it in action",
-    "text": "See it in action\nThe short demo follows a pipeline run, changes the graph layout, previews target values, and finds, fixes and rebuilds after an error:\n\n\n\nWatch the targetsboard demo on YouTube"
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#what-shap-says",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#what-shap-says",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "What SHAP says",
+    "text": "What SHAP says\nSHAP gets the importance right: type and x1 first, then x3, then the rest.\n\nset.seed(1)\nX &lt;- test |&gt; slice_sample(n = 2000) |&gt; select(-target)\nshap &lt;- shapviz(extract_fit_engine(fit_xgb), X_pred = as.matrix(X), X = X)\nsv_importance(shap, max_display = 6)\n\n\n\n\n\n\n\n\nThe dependence plot for x1, coloured by type, is less faithful:\n\nsv_dependence(shap, \"x1\", color_var = \"type\")\n\n\n\n\n\n\n\n\nHere it isn’t a cloud, but it gives x1 a rising effect for type 1, where x1 does nothing. SHAP splits the effect of the interaction between x1 and type, so part of what belongs to type 2 and 3 shows up in the type 1 rows. If you read the plot as “how x1 moves the prediction for type 1”, you get the wrong answer."
   },
   {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "First release, early project",
-    "text": "First release, early project\nVersion 0.1.0 turns an earlier prototype into a board for following and operating a pipeline during development. It includes graph and status views, target and group actions, problem and run logs, value previews, and debugging support. It also remembers graph layout and includes example pipelines for trying different situations.\nThis is the first release, not a claim that every workflow or large pipeline is covered. The repository describes the package as experimental and notes that performance and usability still need work. If you try it, please share issues and ideas on GitHub. The code and installation instructions are in the targetsboard repository."
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#ceteris-paribus-by-hand",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#ceteris-paribus-by-hand",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "Ceteris paribus, by hand",
+    "text": "Ceteris paribus, by hand\nThe idea behind PDP and ICE fits in a few lines. Take one row of the data, keep every feature fixed except x1, replace x1 with a grid of values, and ask the model for a prediction at each one. Economists call this ceteris paribus: all else equal.\n\none_row &lt;- data |&gt; slice(1) |&gt; select(type, x1, x2, x3, target)\none_row\n\n# A tibble: 1 × 5\n   type    x1    x2    x3 target\n  &lt;int&gt; &lt;dbl&gt; &lt;dbl&gt; &lt;dbl&gt;  &lt;dbl&gt;\n1     3 0.732 0.342 0.552  0.528\n\nprofile &lt;- data |&gt;\n  slice(1) |&gt;\n  select(-x1) |&gt;\n  cross_join(tibble(x1 = seq(0, 1, by = 0.1)))\nprofile$pred &lt;- predict(fit_xgb, profile)$.pred\nprofile |&gt; select(type, x1, pred)\n\n# A tibble: 11 × 3\n    type    x1    pred\n   &lt;int&gt; &lt;dbl&gt;   &lt;dbl&gt;\n 1     3   0   -0.924 \n 2     3   0.1 -0.732 \n 3     3   0.2 -0.529 \n 4     3   0.3 -0.344 \n 5     3   0.4 -0.138 \n 6     3   0.5  0.0679\n 7     3   0.6  0.251 \n 8     3   0.7  0.461 \n 9     3   0.8  0.671 \n10     3   0.9  0.856 \n11     3   1    1.05  \n\n\nThat row is type 3, and its predictions trace the straight line, from about -1 to 1. One row becomes 11 rows: the model’s answer to “what if x1 were this value?”."
   },
   {
-    "objectID": "posts/2026-11-20-targetsboard/index.html",
-    "href": "posts/2026-11-20-targetsboard/index.html",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "",
-    "text": "This weekend’s project was {targetsboard}, an alternative Shiny + React UI to monitor and (perhaps one day) control {targets}’ DAGs. For those familiar with {targets}, it serves as an alternative to the default tar_watch().\nI absolutely LOVE the {targets} package, and I mostly did this project for fun (and it was indeed fun!). However, it will take some time to make it minimally viable, so I’m publishing it with the hope of finding skilled folks to help take the idea and develop a proper version."
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#ice-and-pdp",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#ice-and-pdp",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "ICE and PDP",
+    "text": "ICE and PDP\nDo the same for 40 rows and draw one line per row: that’s an ICE plot. ICE stands for individual conditional expectation (Goldstein et al., 2015). The PDP is the average of those lines.\n\nset.seed(42)\nice &lt;- data |&gt;\n  slice_sample(n = 40) |&gt;\n  mutate(.row = row_number(), group = sample(c(\"A\", \"B\", \"C\"), n(), replace = TRUE)) |&gt;\n  select(-x1) |&gt;\n  cross_join(tibble(x1 = seq(0, 1, by = 0.05)))\nice$pred &lt;- predict(fit_xgb, ice)$.pred\npdp &lt;- ice |&gt; summarise(pred = mean(pred), .by = x1)\n\nggplot(ice, aes(x1, pred)) +\n  geom_line(aes(group = .row), alpha = 0.3) +\n  geom_line(data = pdp, colour = \"firebrick\", linewidth = 1.5) +\n  labs(y = \"prediction\", subtitle = \"ICE curves (grey) and their average, the PDP (red)\")\n\n\n\n\n\n\n\n\nThe PDP alone, the red line, is misleading here: an average of a flat line, a parabola and a straight line, which matches none of them. The ICE curves show that there are three different shapes."
   },
   {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#the-idea",
-    "href": "posts/2026-11-20-targetsboard/index.html#the-idea",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "The idea",
-    "text": "The idea\nThe main concept of this project is to propose a data orchestration tool designed with Data Scientists in mind, emphasizing reproducibility, reporting, and a robust feedback loop. It would be fantastic to have an Airflow-grade tool centered on Data Science!\nAnd honestly, I believe that R has what it takes to be a leading force in this area. R has the potential to be an enterprise-ready, first-class citizen in MLOps. Packages like {targets}, {shiny}, {reactR}, {tidyverse}, {quarto}, {vetiver}, {sparklyr}, {dbplyr}, etc., are simply AMAZING!"
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#finding-the-interaction",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#finding-the-interaction",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "Finding the interaction",
+    "text": "Finding the interaction\nThat is what I like most about ICE plots. Trees find interactions, but they don’t tell you which ones. When the ICE curves fall into groups, some feature probably changes how x1 works. To find it, colour the curves by candidate features.\nBelow, group is a random label I made up, and type is the real one:\n\nlibrary(patchwork)\nice_by &lt;- function(var) {\n  ggplot(ice, aes(x1, pred, group = .row, colour = factor(.data[[var]]))) +\n    geom_line(alpha = 0.6) +\n    labs(y = \"prediction\", colour = var)\n}\nice_by(\"group\") + ice_by(\"type\")\n\n\n\n\n\n\n\n\nEvery colour of group appears in all three shapes, so it explains nothing. type separates them perfectly. It’s a manual search, but it describes what the model learned: if it’s type 1, x1 doesn’t matter; type 2, a parabola; type 3, a straight line."
   },
   {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
-    "href": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "How to try it",
-    "text": "How to try it\nThe package is at an ultra-early, experimental stage. Install the development version from GitHub:\nremotes::install_github(\"Athospd/targetsboard\")\nIn your normal, day-to-day targets workflow, launch the board with tar_board(). It runs in the background and is served at localhost:9999:\nlibrary(targetsboard)\n\n# launch the app\napp &lt;- tar_board()\n\n# go to localhost:9999 where the board is being served\nbrowseURL(\"http://localhost:9999\")\n\n# you can check it is alive, running on background\napp$is_alive()\nIt keeps track of your targets’ metadata just like tar_watch() would. Run your pipeline as usual and watch the DAG update:\ntar_make()\nWhen you are done, shut the app down:\napp$kill()"
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#with-dalex",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#with-dalex",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "With DALEX",
+    "text": "With DALEX\nYou don’t need to do it by hand. DALEX builds these plots for you, and DALEXtra has explain_tidymodels() for tidymodels workflows. model_profile() computes the profiles, and groups splits the PDP by a feature:\n\nexplainer &lt;- explain_tidymodels(\n  fit_xgb,\n  data = select(data, -target),\n  y = data$target,\n  label = \"type\",\n  verbose = FALSE\n)\n\nset.seed(1)\npdp_by_type &lt;- model_profile(explainer, variables = \"x1\", N = 500, groups = \"type\")\nplot(pdp_by_type)\n\n\n\n\n\n\n\n\ntype_1, type_2 and type_3 are the flat line, the parabola and the straight line we simulated."
   },
   {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
-    "href": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "Packages to put under your radar",
-    "text": "Packages to put under your radar\n\n{targets}: amazing data orchestration with a focus on data science.\n{reactR}: a powerful templating toolkit to connect R with React components (I used the reactflow React lib as the DAG interface).\n{shiny}: now also available for Python, a rich web app framework, awesome for us mortal data scientists."
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#real-data-iris",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#real-data-iris",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "Real data: iris",
+    "text": "Real data: iris\nReal data is rarely this neat. With a random forest on iris, each curve is the predicted probability of one species as a measurement changes:\n\nset.seed(123)\niris_split &lt;- initial_split(iris, prop = 0.8, strata = Species)\nfit_rf &lt;- workflow(Species ~ ., rand_forest(trees = 100, mode = \"classification\") |&gt; set_engine(\"ranger\")) |&gt;\n  fit(training(iris_split))\n\nexplainer_rf &lt;- explain_tidymodels(\n  fit_rf,\n  data = select(iris, -Species),\n  y = iris$Species,\n  label = \"rf\",\n  verbose = FALSE\n)\nplot(model_profile(explainer_rf))\n\n\n\n\n\n\n\n\nPetal length and width move the predictions a lot: short petals mean setosa, medium ones versicolor, long ones virginica. The sepal measurements barely change anything."
   },
   {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
-    "href": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "Let’s discuss it!",
-    "text": "Let’s discuss it!\nWhat orchestration tools do you know that are already DS-friendly? What data orchestration tool do you like the most? What are your thoughts on my beloved R in the MLOps field? Please let me know.\nCode: https://github.com/Athospd/targetsboard"
-  },
-  {
-    "objectID": "index.html",
-    "href": "index.html",
-    "title": "Athos Damiani",
-    "section": "",
-    "text": "nrounds = 01\nnrounds = 02\nnrounds = 03\nnrounds = 04\nnrounds = 05\nnrounds = 06\nnrounds = 07\nnrounds = 08\nnrounds = 09\nnrounds = 10\nnrounds = 11\nnrounds = 12\nnrounds = 13\nnrounds = 14\nnrounds = 15\nnrounds = 16\nnrounds = 17\nnrounds = 18\nnrounds = 19\nnrounds = 20\nnrounds = 21\nnrounds = 22\nnrounds = 23\nnrounds = 24\nnrounds = 25\nnrounds = 26\nnrounds = 27\nnrounds = 28\nnrounds = 29\nnrounds = 30\n\n\n\n\nAI-friendly human\n\nData Scientist · Statistics · ML · Data Engineering\nI build ML models and shiny apps, the pipelines that feed them and the infrastructure to run them in production. 13+ years in finance, regulation and fraud prevention.\n\nPreviously at Nubank Bank of England Serasa Experian Itaú\n\n\nResume Projects  GitHub  LinkedIn  Email"
-  },
-  {
-    "objectID": "index.html#stack",
-    "href": "index.html#stack",
-    "title": "Athos Damiani",
-    "section": "Stack",
-    "text": "Stack\n\nPython R SQL Spark PySpark Databricks MLflow AI Torch PyTorch Scala Docker Git Bash Shiny Posit Connect"
-  },
-  {
-    "objectID": "index.html#what-i-do",
-    "href": "index.html#what-i-do",
-    "title": "Athos Damiani",
-    "section": "What I do",
-    "text": "What I do\n\n\nCredit & fraud models\nRisk, lending and fraud models, from first fit to monitoring.\nNubank Itaú Serasa Experian ClearSale\n\n\nML in production\nDeploy and monitor on Databricks. Wrote XGBoost-to-SQL scoring for tidypredict.\nDatabricks tidypredict\n\n\nData pipelines\nTested, version-controlled batch pipelines.\nSpark PySpark SQL R\n\n\nData products\nInternal tools and dashboards for client teams.\nBank of England Global pharma Shiny"
-  },
-  {
-    "objectID": "index.html#background",
-    "href": "index.html#background",
-    "title": "Athos Damiani",
-    "section": "Background",
-    "text": "Background\n\n\nB.Sc. Statistics\nUniversity of São Paulo\n\n\nCo-founder, Curso-R\nR training in Brazil\n\n\n~10K followers\nWriting about data on LinkedIn\n\n\n\n\n“One of the most brilliant data scientists I’ve ever worked with … curious, analytical, committed, hands-on.” — Carlos Abdalad, LinkedIn recommendation"
-  },
-  {
-    "objectID": "index.html#latest-posts",
-    "href": "index.html#latest-posts",
-    "title": "Athos Damiani",
-    "section": "Latest posts",
-    "text": "Latest posts\n\n\n\n\n\n\n\n\n\n\ntargetsboard 0.1.0: a live view of your {targets} pipeline\n\n\n\nAn introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.\n\n\n\n\n\n\nNov 22, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetfy: turn your R scripts into a {targets} pipeline\n\n\n\nA Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.\n\n\n\n\n\n\nNov 21, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{targetsboard}: a Shiny + React board for {targets} pipelines\n\n\n\nAn experimental alternative to targets::tar_watch() to monitor and (perhaps one day) control targets’ DAGs from the UI.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items\n\nSee all posts →"
-  },
-  {
-    "objectID": "blog.html",
-    "href": "blog.html",
-    "title": "Blog",
-    "section": "",
-    "text": "Order By\n      Default\n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        Title\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\n\n\n\n\ntargetsboard 0.1.0: a live view of your {targets} pipeline\n\n\n\nr\n\ntargets\n\nreproducibility\n\nmlops\n\npackages\n\n\n\n\nAn introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.\n\n\n\n\n\n\nNov 22, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetfy: turn your R scripts into a {targets} pipeline\n\n\n\nr\n\ntargets\n\nclaude code\n\nai\n\n\n\n\nA Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.\n\n\n\n\n\n\nNov 21, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{targetsboard}: a Shiny + React board for {targets} pipelines\n\n\n\nr\n\ntargets\n\nshiny\n\nreactR\n\nmlops\n\npackages\n\n\n\n\nAn experimental alternative to targets::tar_watch() to monitor and (perhaps one day) control targets’ DAGs from the UI.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nDropping highly correlated features can throw away the signal\n\n\n\nmachine learning\n\nfeature selection\n\nlightgbm\n\ntidymodels\n\nr\n\n\n\n\nA LightGBM simulation where two features with correlation 0.99 carry the signal together, and removing one of them drops the AUROC from about 0.65 to 0.54.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWinding a cosine around a circle: the Fourier transform in a GIF\n\n\n\nconcepts\n\nr\n\nfourier transform\n\nanimation\n\n\n\n\nAn R animation, inspired by 3Blue1Brown, that wraps cos(20t) around the complex plane and tracks its centre of mass as the winding frequency changes.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nGentle introduction to the learning rate parameter\n\n\n\nconcepts\n\ndeep learning\n\ntorch\n\nr\n\noptimization\n\n\n\n\nThree copies of the same model, fitted by gradient descent with three different learning rates: too low, too high and just right.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science, 2026 edition\n\n\n\ntop 10\n\npackages\n\nr\n\n\n\n\nNine years after my first top 10, an updated list: tidymodels, Quarto, targets and torch move in, and dplyr and tidyr join the rest of the tidyverse.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nUntuned vs tuned xgboost, one tree at a time\n\n\n\nmachine learning\n\nxgboost\n\ntidymodels\n\nr\n\nanimation\n\n\n\n\nThe same xgboost model fitted to a noisy sine twice, with default and with tuned hyperparameters, animated one boosting round at a time.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nQuerying Parquet with SQL from R, no warehouse needed\n\n\n\nr\n\nduckdb\n\nsql\n\nparquet\n\n\n\n\nDuckDB + dbplyr: write dplyr, run SQL, read parquet. All in-process.\n\n\n\n\n\n\nNov 17, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nNeural Style Transfer with Torch\n\n\n\nanalysis\n\nconcepts\n\ntutorials\n\ndeep learning\n\ntorch\n\nneural style transfer\n\nmodeling\n\n\n\n\nNeural Style Transfer is one of the most fun techniques in deep learning. This post shows how to implement an NST network with torch.\n\n\n\n\n\n\nFeb 22, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nSimple audio classification with torch\n\n\n\ntorch\n\nr\n\naudio processing\n\n\n\n\nThis article translates Daniel Falbel’s post on “Simple Audio Classification” from TensorFlow/Keras to torch/torchaudio.\n\n\n\n\n\n\nFeb 4, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{tabulizer}: PDF table to data.frame in seconds\n\n\n\ntutorials\n\ndata cleaning\n\npdf\n\ntabulizer\n\npdftools\n\n\n\n\nHow to easily extract a table from a PDF with the tabulizer::extract_tables() function\n\n\n\n\n\n\nJan 8, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost predictions straight from SQL\n\n\n\ntutorials\n\nsql\n\nxgboost\n\nmachine learning\n\n\n\n\nBuild an XGBoost in R and have SQL generate the predictions with one line of code using {tidypredict}.\n\n\n\n\n\n\nAug 29, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nBechdel: Movies and Sexism\n\n\n\nanalysis\n\nggplot2\n\ntidyverse\n\napi\n\nimdb\n\n\n\n\nThe Bechdel test checks whether a movie meets a simple condition: two (named) women talk to each other about something other than a man. There is a database of movies rated by the Bechdel index, and we analyzed it.\n\n\n\n\n\n\nJun 9, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nData Challenge - Image recovery\n\n\n\nannouncements\n\napp\n\npackages\n\n\n\n\nIn the second edition of the Data Challenge we’ll try to recover the color of an image using regression and decision tree models.\n\n\n\n\n\n\nAug 9, 2018\n\n\nAthos Damiani, Daniel Falbel, Bruna Wundervald\n\n\n\n\n\n\n\n\n\n\n\n\nAre tree-based models immune to multicollinearity?\n\n\n\nconcepts\n\nmachine learning\n\nrandom forest\n\nmulticollinearity\n\n\n\n\nTree-based models like decision trees, random forest, ligthGBM and xgboost are known, among other qualities, for their robustness to multicollinearity. This post shows that this is not entirely true.\n\n\n\n\n\n\nMay 22, 2018\n\n\nAthos Damiani, Julio Trecenti\n\n\n\n\n\n\n\n\n\n\n\n\nBring it on - Guess The Correlation Kaggle Competition\n\n\n\nannouncements\n\nkaggle\n\ndeep learning\n\n\n\n\nWe created a Kaggle competition to teach the machine to guess the correlation of a scatterplot. Challenge on!\n\n\n\n\n\n\nMar 29, 2018\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nHow to make R tell you on telegram that bitcoin is cheap\n\n\n\ntutorials\n\ntelegram\n\nbitcoin\n\n\n\n\nA fun project to make R send a message to your phone via Telegram when the price of bitcoin goes up or down a lot!\n\n\n\n\n\n\nAug 19, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLogistic Regression in: the world’s smallest deep learning\n\n\n\nconcepts\n\ndeep learning\n\nneural networks\n\nlogistic regression\n\nkeras\n\nglm\n\n\n\n\nDeep learning is big news, but there are many myths around it that end up scaring away people who could benefit from it and contribute to the data analyst community. This post aims to open the black box a little to bust some of these fables.\n\n\n\n\n\n\nJul 29, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWoE in R with tidywoe\n\n\n\ntutorials\n\nwoe\n\n\n\n\nWoE (weight of evidence) is a tool widely used in logistic regression applications, mainly in credit scoring. The tidywoe package offers a simple interface to make this task easier.\n\n\n\n\n\n\nJul 6, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nPrincipal Components: Intuition\n\n\n\nconcepts\n\npca\n\nprincipal components\n\nplotly\n\n\n\n\nA simple graphical illustration to give some intuition about what a Principal Component Analysis does.\n\n\n\n\n\n\nJun 24, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLollapalooza according to Spotify\n\n\n\nanalysis\n\nspotify\n\nlollapalooza\n\napi\n\n\n\n\nWeb scraping the Lollapalooza São Paulo 2017 schedule and joining it with band popularity from the Spotify API, in R.\n\n\n\n\n\n\nMar 27, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science\n\n\n\ntop 10\n\npackages\n\n\n\n\nMy 2017 top 10 of the R packages that changed how data science is done in R, from purrr to the magrittr pipe.\n\n\n\n\n\n\nFeb 21, 2017\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items"
-  },
-  {
-    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html",
-    "href": "posts/2026-11-17-parquet-sql-from-r/index.html",
-    "title": "Querying Parquet with SQL from R, no warehouse needed",
-    "section": "",
-    "text": "A lot of data engineering work is just moving tables around and aggregating them. You don’t always need a cluster for that. DuckDB is an in-process analytical database that reads Parquet directly, and with dbplyr you can write dplyr code that gets translated to SQL.\nlibrary(DBI)\nlibrary(dplyr)\nlibrary(dbplyr)\n\ncon &lt;- dbConnect(duckdb::duckdb())"
-  },
-  {
-    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
-    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
-    "title": "Querying Parquet with SQL from R, no warehouse needed",
-    "section": "Create some “raw” data as Parquet",
-    "text": "Create some “raw” data as Parquet\n\nset.seed(42)\ntransactions &lt;- data.frame(\n  id       = 1:10000,\n  customer = sample(sprintf(\"C%03d\", 1:200), 10000, replace = TRUE),\n  amount   = round(rexp(10000, 1 / 80), 2),\n  day      = as.Date(\"2026-01-01\") + sample(0:89, 10000, replace = TRUE)\n)\n\npath &lt;- tempfile(fileext = \".parquet\")\nduckdb::duckdb_register(con, \"tx_df\", transactions)\ndbExecute(con, sprintf(\"COPY tx_df TO '%s' (FORMAT PARQUET)\", path))\n\n[1] 10000"
-  },
-  {
-    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
-    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
-    "title": "Querying Parquet with SQL from R, no warehouse needed",
-    "section": "Query the file lazily with dplyr",
-    "text": "Query the file lazily with dplyr\ntbl() points at the parquet file, nothing is loaded into R yet.\n\ntx &lt;- tbl(con, sql(sprintf(\"SELECT * FROM read_parquet('%s')\", path)))\n\nmonthly &lt;- tx |&gt;\n  mutate(month = date_trunc(\"month\", day)) |&gt;\n  group_by(month) |&gt;\n  summarise(\n    n_tx      = n(),\n    customers = n_distinct(customer),\n    revenue   = sum(amount, na.rm = TRUE)\n  ) |&gt;\n  arrange(month)\n\nThis is the SQL dbplyr generated:\n\nshow_query(monthly)\n\n&lt;SQL&gt;\nSELECT\n  \"month\",\n  COUNT(*) AS n_tx,\n  COUNT(DISTINCT row(customer)) AS customers,\n  SUM(amount) AS revenue\nFROM (\n  SELECT q01.*, date_trunc('month', \"day\") AS \"month\"\n  FROM (SELECT * FROM read_parquet('C:\\Users\\ap_da\\AppData\\Local\\Temp\\RtmpmYMvdD\\file14b686d74f70.parquet')) q01\n) q01\nGROUP BY \"month\"\nORDER BY \"month\"\n\n\nAnd only now do we pull the (small) result into R:\n\ncollect(monthly)\n\n# A tibble: 3 × 4\n  month                n_tx customers revenue\n  &lt;dttm&gt;              &lt;dbl&gt;     &lt;dbl&gt;   &lt;dbl&gt;\n1 2026-01-01 00:00:00  3467       200 283743.\n2 2026-02-01 00:00:00  3118       200 248429.\n3 2026-03-01 00:00:00  3415       200 275635.\n\n\nThe same pattern scales up: swap DuckDB for Spark (sparklyr) or Databricks SQL and the dplyr code stays the same."
+    "objectID": "posts/2026-12-01-pdp-ice-plots/index.html#how-i-use-it",
+    "href": "posts/2026-12-01-pdp-ice-plots/index.html#how-i-use-it",
+    "title": "PDP and ICE plots: how does the model use a feature?",
+    "section": "How I use it",
+    "text": "How I use it\nI see PDP and ICE plots as a complement, not a replacement. First I check that the model isn’t overfitted, that it’s stable over time, and that the SHAP importance makes sense. Then I use PDP and ICE to go further: is each feature moving in a sensible direction? Are there interactions I didn’t know about? Do they make sense, or do they point to a bias in how the data was collected?\nThey also give you a careful way to explain a model to someone else. You talk about the model, not about the world. For example: “in São Paulo, our score gets worse linearly with the credit card limit; in another state it follows a curve; in a third, the limit doesn’t change the score”. That’s a description of what the model does, with no causal claim, which is the kind of claim I avoid. It’s a good basis for a conversation with a colleague or a slide in a presentation, and it can show you a hole in the model.\nTo learn more, the Explanatory Model Analysis book by the DALEX authors covers ceteris paribus profiles, partial dependence and other methods."
   },
   {
     "objectID": "posts/2026-11-21-targetfy/index.html",
@@ -607,6 +544,139 @@
     "title": "targetfy: turn your R scripts into a {targets} pipeline",
     "section": "Try it",
     "text": "Try it\nYou need Claude Code and R with targets, tarchetypes, callr and jsonlite. Install the skill with:\ngit clone https://github.com/Athospd/targetfy.git ~/.claude/skills/targetfy\nThen open your project in Claude Code and ask it to convert your script, or a sequence of scripts in run order (01_load.R, 02_model.R, …). When one script saves an .rds that the next one reads, that becomes a direct link between steps.\nFor now it supports plain .R files. R Markdown and Quarto documents are planned.\nIt’s new, so I’d love to hear how it does on your scripts. Issues and ideas are welcome on GitHub."
+  },
+  {
+    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html",
+    "href": "posts/2026-11-17-parquet-sql-from-r/index.html",
+    "title": "Querying Parquet with SQL from R, no warehouse needed",
+    "section": "",
+    "text": "A lot of data engineering work is just moving tables around and aggregating them. You don’t always need a cluster for that. DuckDB is an in-process analytical database that reads Parquet directly, and with dbplyr you can write dplyr code that gets translated to SQL.\nlibrary(DBI)\nlibrary(dplyr)\nlibrary(dbplyr)\n\ncon &lt;- dbConnect(duckdb::duckdb())"
+  },
+  {
+    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
+    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
+    "title": "Querying Parquet with SQL from R, no warehouse needed",
+    "section": "Create some “raw” data as Parquet",
+    "text": "Create some “raw” data as Parquet\n\nset.seed(42)\ntransactions &lt;- data.frame(\n  id       = 1:10000,\n  customer = sample(sprintf(\"C%03d\", 1:200), 10000, replace = TRUE),\n  amount   = round(rexp(10000, 1 / 80), 2),\n  day      = as.Date(\"2026-01-01\") + sample(0:89, 10000, replace = TRUE)\n)\n\npath &lt;- tempfile(fileext = \".parquet\")\nduckdb::duckdb_register(con, \"tx_df\", transactions)\ndbExecute(con, sprintf(\"COPY tx_df TO '%s' (FORMAT PARQUET)\", path))\n\n[1] 10000"
+  },
+  {
+    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
+    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
+    "title": "Querying Parquet with SQL from R, no warehouse needed",
+    "section": "Query the file lazily with dplyr",
+    "text": "Query the file lazily with dplyr\ntbl() points at the parquet file, nothing is loaded into R yet.\n\ntx &lt;- tbl(con, sql(sprintf(\"SELECT * FROM read_parquet('%s')\", path)))\n\nmonthly &lt;- tx |&gt;\n  mutate(month = date_trunc(\"month\", day)) |&gt;\n  group_by(month) |&gt;\n  summarise(\n    n_tx      = n(),\n    customers = n_distinct(customer),\n    revenue   = sum(amount, na.rm = TRUE)\n  ) |&gt;\n  arrange(month)\n\nThis is the SQL dbplyr generated:\n\nshow_query(monthly)\n\n&lt;SQL&gt;\nSELECT\n  \"month\",\n  COUNT(*) AS n_tx,\n  COUNT(DISTINCT row(customer)) AS customers,\n  SUM(amount) AS revenue\nFROM (\n  SELECT q01.*, date_trunc('month', \"day\") AS \"month\"\n  FROM (SELECT * FROM read_parquet('C:\\Users\\ap_da\\AppData\\Local\\Temp\\RtmpmYMvdD\\file14b686d74f70.parquet')) q01\n) q01\nGROUP BY \"month\"\nORDER BY \"month\"\n\n\nAnd only now do we pull the (small) result into R:\n\ncollect(monthly)\n\n# A tibble: 3 × 4\n  month                n_tx customers revenue\n  &lt;dttm&gt;              &lt;dbl&gt;     &lt;dbl&gt;   &lt;dbl&gt;\n1 2026-01-01 00:00:00  3467       200 283743.\n2 2026-02-01 00:00:00  3118       200 248429.\n3 2026-03-01 00:00:00  3415       200 275635.\n\n\nThe same pattern scales up: swap DuckDB for Spark (sparklyr) or Databricks SQL and the dplyr code stays the same."
+  },
+  {
+    "objectID": "blog.html",
+    "href": "blog.html",
+    "title": "Blog",
+    "section": "",
+    "text": "Order By\n      Default\n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        Title\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\n\n\n\n\nPDP and ICE plots: how does the model use a feature?\n\n\n\nmachine learning\n\ninterpretability\n\nxgboost\n\ntidymodels\n\nr\n\n\n\n\nSHAP ranks the features. Partial dependence (PDP) and ICE plots show how the predictions move when one feature changes, and ICE curves can reveal interactions.\n\n\n\n\n\n\nDec 1, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetsboard 0.1.0: a live view of your {targets} pipeline\n\n\n\nr\n\ntargets\n\nreproducibility\n\nmlops\n\npackages\n\n\n\n\nAn introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.\n\n\n\n\n\n\nNov 22, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetfy: turn your R scripts into a {targets} pipeline\n\n\n\nr\n\ntargets\n\nclaude code\n\nai\n\n\n\n\nA Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.\n\n\n\n\n\n\nNov 21, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{targetsboard}: a Shiny + React board for {targets} pipelines\n\n\n\nr\n\ntargets\n\nshiny\n\nreactR\n\nmlops\n\npackages\n\n\n\n\nAn experimental alternative to targets::tar_watch() to monitor and (perhaps one day) control targets’ DAGs from the UI.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nDropping highly correlated features can throw away the signal\n\n\n\nmachine learning\n\nfeature selection\n\nlightgbm\n\ntidymodels\n\nr\n\n\n\n\nA LightGBM simulation where two features with correlation 0.99 carry the signal together, and removing one of them drops the AUROC from about 0.65 to 0.54.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWinding a cosine around a circle: the Fourier transform in a GIF\n\n\n\nconcepts\n\nr\n\nfourier transform\n\nanimation\n\n\n\n\nAn R animation, inspired by 3Blue1Brown, that wraps cos(20t) around the complex plane and tracks its centre of mass as the winding frequency changes.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nGentle introduction to the learning rate parameter\n\n\n\nconcepts\n\ndeep learning\n\ntorch\n\nr\n\noptimization\n\n\n\n\nThree copies of the same model, fitted by gradient descent with three different learning rates: too low, too high and just right.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science, 2026 edition\n\n\n\ntop 10\n\npackages\n\nr\n\n\n\n\nNine years after my first top 10, an updated list: tidymodels, Quarto, targets and torch move in, and dplyr and tidyr join the rest of the tidyverse.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nUntuned vs tuned xgboost, one tree at a time\n\n\n\nmachine learning\n\nxgboost\n\ntidymodels\n\nr\n\nanimation\n\n\n\n\nThe same xgboost model fitted to a noisy sine twice, with default and with tuned hyperparameters, animated one boosting round at a time.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nQuerying Parquet with SQL from R, no warehouse needed\n\n\n\nr\n\nduckdb\n\nsql\n\nparquet\n\n\n\n\nDuckDB + dbplyr: write dplyr, run SQL, read parquet. All in-process.\n\n\n\n\n\n\nNov 17, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nNeural Style Transfer with Torch\n\n\n\nanalysis\n\nconcepts\n\ntutorials\n\ndeep learning\n\ntorch\n\nneural style transfer\n\nmodeling\n\n\n\n\nNeural Style Transfer is one of the most fun techniques in deep learning. This post shows how to implement an NST network with torch.\n\n\n\n\n\n\nFeb 22, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nSimple audio classification with torch\n\n\n\ntorch\n\nr\n\naudio processing\n\n\n\n\nThis article translates Daniel Falbel’s post on “Simple Audio Classification” from TensorFlow/Keras to torch/torchaudio.\n\n\n\n\n\n\nFeb 4, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{tabulizer}: PDF table to data.frame in seconds\n\n\n\ntutorials\n\ndata cleaning\n\npdf\n\ntabulizer\n\npdftools\n\n\n\n\nHow to easily extract a table from a PDF with the tabulizer::extract_tables() function\n\n\n\n\n\n\nJan 8, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost predictions straight from SQL\n\n\n\ntutorials\n\nsql\n\nxgboost\n\nmachine learning\n\n\n\n\nBuild an XGBoost in R and have SQL generate the predictions with one line of code using {tidypredict}.\n\n\n\n\n\n\nAug 29, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nBechdel: Movies and Sexism\n\n\n\nanalysis\n\nggplot2\n\ntidyverse\n\napi\n\nimdb\n\n\n\n\nThe Bechdel test checks whether a movie meets a simple condition: two (named) women talk to each other about something other than a man. There is a database of movies rated by the Bechdel index, and we analyzed it.\n\n\n\n\n\n\nJun 9, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nData Challenge - Image recovery\n\n\n\nannouncements\n\napp\n\npackages\n\n\n\n\nIn the second edition of the Data Challenge we’ll try to recover the color of an image using regression and decision tree models.\n\n\n\n\n\n\nAug 9, 2018\n\n\nAthos Damiani, Daniel Falbel, Bruna Wundervald\n\n\n\n\n\n\n\n\n\n\n\n\nAre tree-based models immune to multicollinearity?\n\n\n\nconcepts\n\nmachine learning\n\nrandom forest\n\nmulticollinearity\n\n\n\n\nTree-based models like decision trees, random forest, ligthGBM and xgboost are known, among other qualities, for their robustness to multicollinearity. This post shows that this is not entirely true.\n\n\n\n\n\n\nMay 22, 2018\n\n\nAthos Damiani, Julio Trecenti\n\n\n\n\n\n\n\n\n\n\n\n\nBring it on - Guess The Correlation Kaggle Competition\n\n\n\nannouncements\n\nkaggle\n\ndeep learning\n\n\n\n\nWe created a Kaggle competition to teach the machine to guess the correlation of a scatterplot. Challenge on!\n\n\n\n\n\n\nMar 29, 2018\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nHow to make R tell you on telegram that bitcoin is cheap\n\n\n\ntutorials\n\ntelegram\n\nbitcoin\n\n\n\n\nA fun project to make R send a message to your phone via Telegram when the price of bitcoin goes up or down a lot!\n\n\n\n\n\n\nAug 19, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLogistic Regression in: the world’s smallest deep learning\n\n\n\nconcepts\n\ndeep learning\n\nneural networks\n\nlogistic regression\n\nkeras\n\nglm\n\n\n\n\nDeep learning is big news, but there are many myths around it that end up scaring away people who could benefit from it and contribute to the data analyst community. This post aims to open the black box a little to bust some of these fables.\n\n\n\n\n\n\nJul 29, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWoE in R with tidywoe\n\n\n\ntutorials\n\nwoe\n\n\n\n\nWoE (weight of evidence) is a tool widely used in logistic regression applications, mainly in credit scoring. The tidywoe package offers a simple interface to make this task easier.\n\n\n\n\n\n\nJul 6, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nPrincipal Components: Intuition\n\n\n\nconcepts\n\npca\n\nprincipal components\n\nplotly\n\n\n\n\nA simple graphical illustration to give some intuition about what a Principal Component Analysis does.\n\n\n\n\n\n\nJun 24, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLollapalooza according to Spotify\n\n\n\nanalysis\n\nspotify\n\nlollapalooza\n\napi\n\n\n\n\nWeb scraping the Lollapalooza São Paulo 2017 schedule and joining it with band popularity from the Spotify API, in R.\n\n\n\n\n\n\nMar 27, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science\n\n\n\ntop 10\n\npackages\n\n\n\n\nMy 2017 top 10 of the R packages that changed how data science is done in R, from purrr to the magrittr pipe.\n\n\n\n\n\n\nFeb 21, 2017\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items"
+  },
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Athos Damiani",
+    "section": "",
+    "text": "nrounds = 01\nnrounds = 02\nnrounds = 03\nnrounds = 04\nnrounds = 05\nnrounds = 06\nnrounds = 07\nnrounds = 08\nnrounds = 09\nnrounds = 10\nnrounds = 11\nnrounds = 12\nnrounds = 13\nnrounds = 14\nnrounds = 15\nnrounds = 16\nnrounds = 17\nnrounds = 18\nnrounds = 19\nnrounds = 20\nnrounds = 21\nnrounds = 22\nnrounds = 23\nnrounds = 24\nnrounds = 25\nnrounds = 26\nnrounds = 27\nnrounds = 28\nnrounds = 29\nnrounds = 30\n\n\n\n\nAI-friendly human\n\nData Scientist · Statistics · ML · Data Engineering\nI build ML models and shiny apps, the pipelines that feed them and the infrastructure to run them in production. 13+ years in finance, regulation and fraud prevention.\n\nPreviously at Nubank Bank of England Serasa Experian Itaú\n\n\nResume Projects  GitHub  LinkedIn  Email"
+  },
+  {
+    "objectID": "index.html#stack",
+    "href": "index.html#stack",
+    "title": "Athos Damiani",
+    "section": "Stack",
+    "text": "Stack\n\nPython R SQL Spark PySpark Databricks MLflow AI Torch PyTorch Scala Docker Git Bash Shiny Posit Connect"
+  },
+  {
+    "objectID": "index.html#what-i-do",
+    "href": "index.html#what-i-do",
+    "title": "Athos Damiani",
+    "section": "What I do",
+    "text": "What I do\n\n\nCredit & fraud models\nRisk, lending and fraud models, from first fit to monitoring.\nNubank Itaú Serasa Experian ClearSale\n\n\nML in production\nDeploy and monitor on Databricks. Wrote XGBoost-to-SQL scoring for tidypredict.\nDatabricks tidypredict\n\n\nData pipelines\nTested, version-controlled batch pipelines.\nSpark PySpark SQL R\n\n\nData products\nInternal tools and dashboards for client teams.\nBank of England Global pharma Shiny"
+  },
+  {
+    "objectID": "index.html#background",
+    "href": "index.html#background",
+    "title": "Athos Damiani",
+    "section": "Background",
+    "text": "Background\n\n\nB.Sc. Statistics\nUniversity of São Paulo\n\n\nCo-founder, Curso-R\nR training in Brazil\n\n\n~10K followers\nWriting about data on LinkedIn\n\n\n\n\n“One of the most brilliant data scientists I’ve ever worked with … curious, analytical, committed, hands-on.” — Carlos Abdalad, LinkedIn recommendation"
+  },
+  {
+    "objectID": "index.html#latest-posts",
+    "href": "index.html#latest-posts",
+    "title": "Athos Damiani",
+    "section": "Latest posts",
+    "text": "Latest posts\n\n\n\n\n\n\n\n\n\n\nPDP and ICE plots: how does the model use a feature?\n\n\n\nSHAP ranks the features. Partial dependence (PDP) and ICE plots show how the predictions move when one feature changes, and ICE curves can reveal interactions.\n\n\n\n\n\n\nDec 1, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetsboard 0.1.0: a live view of your {targets} pipeline\n\n\n\nAn introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.\n\n\n\n\n\n\nNov 22, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetfy: turn your R scripts into a {targets} pipeline\n\n\n\nA Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.\n\n\n\n\n\n\nNov 21, 2026\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items\n\nSee all posts →"
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html",
+    "href": "posts/2026-11-20-targetsboard/index.html",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "",
+    "text": "This weekend’s project was {targetsboard}, an alternative Shiny + React UI to monitor and (perhaps one day) control {targets}’ DAGs. For those familiar with {targets}, it serves as an alternative to the default tar_watch().\nI absolutely LOVE the {targets} package, and I mostly did this project for fun (and it was indeed fun!). However, it will take some time to make it minimally viable, so I’m publishing it with the hope of finding skilled folks to help take the idea and develop a proper version."
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#the-idea",
+    "href": "posts/2026-11-20-targetsboard/index.html#the-idea",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "The idea",
+    "text": "The idea\nThe main concept of this project is to propose a data orchestration tool designed with Data Scientists in mind, emphasizing reproducibility, reporting, and a robust feedback loop. It would be fantastic to have an Airflow-grade tool centered on Data Science!\nAnd honestly, I believe that R has what it takes to be a leading force in this area. R has the potential to be an enterprise-ready, first-class citizen in MLOps. Packages like {targets}, {shiny}, {reactR}, {tidyverse}, {quarto}, {vetiver}, {sparklyr}, {dbplyr}, etc., are simply AMAZING!"
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
+    "href": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "How to try it",
+    "text": "How to try it\nThe package is at an ultra-early, experimental stage. Install the development version from GitHub:\nremotes::install_github(\"Athospd/targetsboard\")\nIn your normal, day-to-day targets workflow, launch the board with tar_board(). It runs in the background and is served at localhost:9999:\nlibrary(targetsboard)\n\n# launch the app\napp &lt;- tar_board()\n\n# go to localhost:9999 where the board is being served\nbrowseURL(\"http://localhost:9999\")\n\n# you can check it is alive, running on background\napp$is_alive()\nIt keeps track of your targets’ metadata just like tar_watch() would. Run your pipeline as usual and watch the DAG update:\ntar_make()\nWhen you are done, shut the app down:\napp$kill()"
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
+    "href": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "Packages to put under your radar",
+    "text": "Packages to put under your radar\n\n{targets}: amazing data orchestration with a focus on data science.\n{reactR}: a powerful templating toolkit to connect R with React components (I used the reactflow React lib as the DAG interface).\n{shiny}: now also available for Python, a rich web app framework, awesome for us mortal data scientists."
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
+    "href": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "Let’s discuss it!",
+    "text": "Let’s discuss it!\nWhat orchestration tools do you know that are already DS-friendly? What data orchestration tool do you like the most? What are your thoughts on my beloved R in the MLOps field? Please let me know.\nCode: https://github.com/Athospd/targetsboard"
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "",
+    "text": "A {targets} pipeline makes an analysis easier to reproduce: each target is a named step, dependencies form a graph, and cached results let tar_make() focus work where it is needed. But when a pipeline is running, it can still be useful to see its state, understand what changed, and trace a warning or error back to the code that produced it.\nThat is the problem I wanted to explore with targetsboard, a graphical companion for authors of {targets} pipelines. I have released its first version, v0.1.0. This post is a short introduction for researchers, data scientists and data engineers who already use targets or are curious about making analytical workflows easier to inspect and operate.\nThe package is still experimental and at an early stage. The board is intended to help you understand a pipeline while working on it; it does not replace the pipeline script, the store, version control, or the decisions that make an analysis reproducible."
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "What the board shows",
+    "text": "What the board shows\ntargetsboard draws the pipeline as a directed graph. Nodes show whether targets are up to date, outdated, running or in error. Focus a target to see its place in the dependency graph and preview its value. The board also surfaces warnings and errors, with supporting information such as a traceback and code you can use to reproduce or debug a target.\n\n\n\ntargetsboard while a pipeline is running: target statuses are visible in the graph, and the selected problem shows its error, traceback and reproducible code in the side pane.\n\n\nThis view connects a few familiar reproducibility and MLOps concerns to the work of an R analysis: lineage is visible in the dependency graph, run status is visible as work progresses, and debugging context is attached to the target that needs attention. The graph is a way to inspect the pipeline, not a substitute for recording code, data inputs and environment details in your project."
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "Try it with an existing project",
+    "text": "Try it with an existing project\nInstall the released package from GitHub:\nremotes::install_github(\"Athospd/targetsboard@v0.1.0\")\nOpen an R session in a project that already has a {targets} pipeline, then start the board:\nlibrary(targetsboard)\n\napp &lt;- tar_board()\ntar_board() starts the board in a background R process and opens it in your browser. It uses the targets script and store configured for the current project, just as tar_watch() does. You can then run the pipeline from R as usual:\ntargets::tar_make()\nAs targets run, watch their statuses update on the graph. Select a node to inspect its dependencies and value. If something warns or errors, open its problem details to review the message and traceback, then use the provided code to reproduce the target or start a debug run.\nYou can also start a run from the board. Run all builds the pipeline; target menus and selection let you run or invalidate a target, or work with a group. The Problems and Log tabs collect issues and output from the latest board run. The board’s run controls include options to continue after errors or treat warnings as errors, which can help reveal multiple issues or stop at a warning with a debugging workspace.\nWhen you are finished, close the board with its power button or stop its background process from R:\napp$kill()\nThe pipeline remains defined by your targets project. targetsboard does not silently rewrite _targets.R; the controls start runs or invalidation through targets and help you inspect what happened. This keeps the project script as the place to review how the analysis is built."
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "See it in action",
+    "text": "See it in action\nThe short demo follows a pipeline run, changes the graph layout, previews target values, and finds, fixes and rebuilds after an error:\n\n\n\nWatch the targetsboard demo on YouTube"
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "First release, early project",
+    "text": "First release, early project\nVersion 0.1.0 turns an earlier prototype into a board for following and operating a pipeline during development. It includes graph and status views, target and group actions, problem and run logs, value previews, and debugging support. It also remembers graph layout and includes example pipelines for trying different situations.\nThis is the first release, not a claim that every workflow or large pipeline is covered. The repository describes the package as experimental and notes that performance and usability still need work. If you try it, please share issues and ideas on GitHub. The code and installation instructions are in the targetsboard repository."
   },
   {
     "objectID": "projects.html",

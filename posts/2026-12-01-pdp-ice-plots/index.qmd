@@ -205,11 +205,19 @@ To learn more, the [Explanatory Model Analysis](https://ema.drwhy.ai/) book by t
 
 ```{r}
 #| include: false
-# thumbnail source: the ICE curves coloured by type, on the site's dark palette
-thumb <- ggplot(ice, aes(x1, pred, group = .row, colour = factor(type))) +
-  geom_line(linewidth = 1.6, alpha = 0.8) +
-  scale_colour_manual(values = c("1" = "#f2b84b", "2" = "#ff7eb6", "3" = "#6cc4ff")) +
-  theme_void() +
+# thumbnail sources: SHAP dependence and ICE curves of x1, coloured by type, on the site's dark palette
+dark <- list(
+  scale_colour_manual(values = c("1" = "#f2b84b", "2" = "#ff7eb6", "3" = "#6cc4ff")),
+  theme_void(),
   theme(legend.position = "none", plot.background = element_rect(fill = "#12161b", colour = NA))
-ggsave("_ice-dark.png", thumb, width = 9, height = 5.2, dpi = 150)
+)
+thumb_shap <- tibble(x1 = X$x1, shap = shap$S[, "x1"], type = factor(X$type)) |>
+  ggplot(aes(x1, shap, colour = type)) +
+  geom_point(size = 1.4, alpha = 0.8) +
+  dark
+thumb_ice <- ggplot(ice, aes(x1, pred, group = .row, colour = factor(type))) +
+  geom_line(linewidth = 1.4, alpha = 0.8) +
+  dark
+ggsave("_shap-dark.png", thumb_shap, width = 6.4, height = 4.6, dpi = 150)
+ggsave("_ice-dark.png", thumb_ice, width = 6.4, height = 4.6, dpi = 150)
 ```

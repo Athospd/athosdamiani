@@ -46,6 +46,15 @@ def panel(px, label, accent, img_file):
 # left: SHAP dependence (misleading for type 1); right: ICE curves (the simulated truth)
 panel(95, "SHAP dependence of x1", PINK, "_shap-dark.png")
 panel(815, "ICE curves of x1", MINT, "_ice-dark.png")
+# marks in each panel's empty bottom-right corner: ??? for SHAP, a pixel check for ICE
+text(95 + 690 - 30, 730 - 32, "???", "mark", PINK, "end")
+check = ["........XX", ".......XX.", "XX....XX..", ".XX..XX...", "..XXXX....", "...XX....."]
+P = 11
+cx0, cy0 = 815 + 690 - 30 - 10 * P, 730 - 32 - 6 * P
+for r, row in enumerate(check):
+    for k, ch in enumerate(row):
+        if ch == "X":
+            rect(cx0 + k * P, cy0 + r * P, P, P, MINT)
 text(95 + 345, 790, "type 1 rises, but x1 does nothing there", "verdict", PINK, "middle")
 text(815 + 345, 790, "flat, parabola, line: the true shapes", "verdict", MINT, "middle")
 
@@ -61,6 +70,6 @@ page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Silkscreen&display=block" rel="stylesheet">
 <style>html,body{{margin:0;background:{BG}}} svg{{display:block}}
 .title{{font:60px Silkscreen,monospace}} .sub{{font:500 28px 'IBM Plex Mono',monospace}}
-.lbl{{font:600 20px 'IBM Plex Mono',monospace}} .leg{{font:600 24px 'IBM Plex Mono',monospace}} .verdict{{font:600 24px 'IBM Plex Mono',monospace}}</style>
+.lbl{{font:600 20px 'IBM Plex Mono',monospace}} .leg{{font:600 24px 'IBM Plex Mono',monospace}} .verdict{{font:600 24px 'IBM Plex Mono',monospace}} .mark{{font:72px Silkscreen,monospace}}</style>
 </head><body>{svg}</body></html>"""
 pathlib.Path(__file__).with_name("_thumb.html").write_text(page, encoding="utf-8")

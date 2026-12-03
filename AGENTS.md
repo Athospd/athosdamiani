@@ -52,8 +52,8 @@ These notes are for every coding agent, and `CLAUDE.md` imports them for Claude 
 
 ## Environment gotchas (Windows)
 
-- Quarto: `export PATH="/c/Users/ap_da/AppData/Local/Programs/Quarto/bin:$PATH"` in bash. R is **4.5.1**: the 4.4.1 install lost its `Rscript.exe` (December 2026), and Quarto then finds no R on its own. Point it at 4.5.1 before rendering a post that runs code: `export QUARTO_R="C:/Program Files/R/R-4.5.1/bin"`. Frozen posts render without R.
-- `Rscript` isn't on the bash PATH. Use `"/c/Program Files/R/R-4.5.1/bin/Rscript.exe"`. Older posts' packages may be missing from 4.5.1; install them with `install.packages()` when a re-render needs them.
+- Quarto: `export PATH="/c/Users/ap_da/AppData/Local/Programs/Quarto/bin:$PATH"` in bash. R is **4.5.3**: the 4.4.1 and 4.5.1 installs lost their `Rscript.exe` (December 2026), and Quarto then finds no R on its own. Point it at 4.5.3 before rendering a post that runs code: `export QUARTO_R="C:/Program Files/R/R-4.5.3/bin"`. Frozen posts render without R. If 4.5.3 breaks the same way, run `ls "/c/Program Files/R/"*/bin/Rscript.exe` to find an install that still has `Rscript.exe`.
+- `Rscript` isn't on the bash PATH. Use `"/c/Program Files/R/R-4.5.3/bin/Rscript.exe"`. Older posts' packages may be missing from 4.5.3; install them with `install.packages()` when a re-render needs them.
 - When you write LaTeX or regexes through Python or a heredoc, use raw strings. In a normal Python string, `"\text"` becomes a TAB followed by `ext`, which once broke an equation on the live site.
 - Never `cd` into `_site`. It locks the folder, and the next render fails with "file in use".
 - The tabulizer post needs Java 11 to re-render. Its output is frozen, so a normal render doesn't need Java.

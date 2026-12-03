@@ -10,7 +10,831 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Tue, 01 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 03 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>XGBoost by hand, part 1: a sum of small trees</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/thumbnail.png" class="img-fluid"></p>
+<p>I have a slide deck, in Portuguese, that computes XGBoost by hand on a dataset of four points. This series turns it into animations. Every number in the images comes from a small implementation I wrote for the animations, and I checked each one against the xgboost R package. Each post ends with the R code that prints the same numbers.</p>
+<ol type="1">
+<li><strong>A sum of small trees</strong> (this post): what the model is and how it learns, round by round.</li>
+<li><a href="../../posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html">How one tree is grown and pruned</a>: similarity, gain, γ and λ.</li>
+<li><a href="../../posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html">Gradients, hessians and classification</a>: where the formulas come from, and the other hyperparameters.</li>
+</ol>
+<section id="the-data" class="level2">
+<h2 class="anchored" data-anchor-id="the-data">The data</h2>
+<p>Four doses of a drug and their effect. Too little or too much is bad, so a straight line can’t fit this. Trees can.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: right;">dose</th>
+<th style="text-align: right;">y</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">-6</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">-5</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="the-model" class="level2">
+<h2 class="anchored" data-anchor-id="the-model">The model</h2>
+<p>An XGBoost model is a starting value plus a sum of trees, each one multiplied by a small number:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Af(x)%20=%200.5%20+%20%5Cvarepsilon%20%5Ccdot%20%5Ctext%7Btree%7D_1(x)%20+%20%5Cvarepsilon%20%5Ccdot%20%5Ctext%7Btree%7D_2(x)%20+%20%5Cdots%0A"></p>
+<ul>
+<li><strong>0.5</strong> is the starting prediction for everyone (<code>base_score</code>).</li>
+<li><strong>ε</strong> is the learning rate (<code>eta</code>). Here it’s 0.3.</li>
+<li><strong>each tree</strong> is fitted to the residuals left by everything before it: <code>y − f(x)</code>.</li>
+</ul>
+<p>That’s the whole loop: compute the residuals, fit a small tree to them, shrink the tree by ε, add it to the model, repeat.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/boosting.gif" class="img-fluid"></p>
+<p>The trees here have depth 2, so each one cuts the doses into at most three groups. With squared error and no regularization, a leaf outputs the mean residual of its doses. <a href="../../posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html">Part 2</a> shows how the tree picks its cuts, and <a href="../../posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html">part 3</a> shows why the leaf output is a mean.</p>
+<p>After 20 rounds the curve goes through all four points. With four points that’s memorizing, not learning, and that’s where the regularization in part 2 comes in.</p>
+</section>
+<section id="the-first-two-trees-piece-by-piece" class="level2">
+<h2 class="anchored" data-anchor-id="the-first-two-trees-piece-by-piece">The first two trees, piece by piece</h2>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/anatomy.png" class="img-fluid"></p>
+<p>The prediction for dose 2 after two trees is <code>0.5 − 1.95 − 1.365 = −2.815</code>. Each tree moves it 30% of the way it would like to go, and the next tree works on what is left: the residual of dose 2 goes from −6.5 to −4.55, then to −3.185.</p>
+</section>
+<section id="the-same-numbers-from-xgboost" class="level2">
+<h2 class="anchored" data-anchor-id="the-same-numbers-from-xgboost">The same numbers from xgboost</h2>
+<p>The R package returns the same two trees. A few settings make it match the hand computation:</p>
+<ul>
+<li><code>lambda = 0</code>, so the leaves output plain means. The default is 1.</li>
+<li><code>base_score = 0.5</code>. Recent versions estimate it from the data when you don’t set it (here it would be −0.5, the mean of <code>y</code>).</li>
+<li><code>tree_method = "exact"</code> tries every threshold, as we do by hand. The default, <code>"hist"</code>, groups the values into bins first.</li>
+</ul>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(xgboost)</span>
+<span id="cb1-2"></span>
+<span id="cb1-3">d <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">dose =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>))</span>
+<span id="cb1-4">dtrain <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.DMatrix</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.matrix</span>(d[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dose"</span>]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> d<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y)</span>
+<span id="cb1-5"></span>
+<span id="cb1-6">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.train</span>(</span>
+<span id="cb1-7">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">params =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list</span>(</span>
+<span id="cb1-8">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">objective =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"reg:squarederror"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">base_score =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">eta =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>,</span>
+<span id="cb1-9">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">max_depth =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">lambda =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">gamma =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">tree_method =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"exact"</span></span>
+<span id="cb1-10">  ),</span>
+<span id="cb1-11">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> dtrain,</span>
+<span id="cb1-12">  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nrounds =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb1-13">)</span>
+<span id="cb1-14"></span>
+<span id="cb1-15"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.model.dt.tree</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">model =</span> fit)[, .(Tree, ID, Feature, Split, Gain)]</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>     Tree     ID Feature Split     Gain
+    &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;    &lt;num&gt;
+ 1:     0    0-0    dose     5 40.33333
+ 2:     0    0-1    Leaf    NA -1.95000
+ 3:     0    0-2    dose    14 60.16667
+ 4:     0    0-3    Leaf    NA  1.20000
+ 5:     0    0-4    Leaf    NA -1.65000
+ 6:     1    1-0    dose     5 19.76333
+ 7:     1    1-1    Leaf    NA -1.36500
+ 8:     1    1-2    dose    14 29.48166
+ 9:     1    1-3    Leaf    NA  0.84000
+10:     1    1-4    Leaf    NA -1.15500</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(fit, dtrain)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] -2.815  2.540  2.540 -2.305</code></pre>
+</div>
+</div>
+<p>In the <code>Leaf</code> rows, the <code>Gain</code> column holds the leaf’s output, already multiplied by <code>eta</code>: −1.95 is 0.3 × −6.5. xgboost puts the second cut at 14, halfway between 12 and 16. The predictions are −2.815, 2.54, 2.54 and −2.305, the same as in the picture above.</p>
+</section>
+<section id="why-shrink-each-tree" class="level2">
+<h2 class="anchored" data-anchor-id="why-shrink-each-tree">Why shrink each tree?</h2>
+<p>Without ε, each tree would jump straight to the residuals, and noise is part of the residuals. Below are the same data, the same depth-2 trees and three learning rates. The data are 60 noisy points around a curve, and the bottom panel shows the error against the true curve (the dashed line), which in real life you’d estimate on validation data.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/learning-rate.gif" class="img-fluid"></p>
+<ul>
+<li><strong>ε = 1</strong> is at its best by round 3, then starts fitting the noise.</li>
+<li><strong>ε = 0.3</strong> gets lower, with its best at round 14, then slowly gets worse.</li>
+<li><strong>ε = 0.05</strong> needs many more trees and is still improving at round 100.</li>
+</ul>
+<p>A smaller learning rate needs more trees, and each tree copies less of the noise. In practice you set a small <code>eta</code> and pick the number of trees with early stopping on validation data. The <a href="../../posts/2026-11-20-xgboost-untuned-vs-tuned/index.html">untuned vs tuned xgboost</a> post shows the same idea on 1,000 noisy points.</p>
+</section>
+<section id="how-the-animations-were-made" class="level2">
+<h2 class="anchored" data-anchor-id="how-the-animations-were-made">How the animations were made</h2>
+<p>The images come from Python: an exact, one-feature version of XGBoost in about 100 lines, and matplotlib frames saved as GIFs. The code is in <a href="https://github.com/Athospd/athosdamiani/tree/main/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees">this post’s folder on GitHub</a> (<code>_xgb_core.py</code> and <code>_make_gifs.py</code>). Running <code>python _xgb_core.py</code> checks it against the xgboost numbers in this series.</p>
+<p>Next: <a href="../../posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html">part 2, how one tree is grown and pruned</a>.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <category>xgboost</category>
+  <category>concepts</category>
+  <category>r</category>
+  <category>animation</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/</guid>
+  <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
+<item>
+  <title>XGBoost by hand, part 2: how one tree is grown and pruned</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/thumbnail.png" class="img-fluid"></p>
+<p>This is part 2 of a series based on a slide deck I made, in Portuguese, that computes XGBoost by hand.</p>
+<ol type="1">
+<li><a href="../../posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html">A sum of small trees</a></li>
+<li><strong>How one tree is grown and pruned</strong> (this post)</li>
+<li><a href="../../posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html">Gradients, hessians and classification</a></li>
+</ol>
+<p><a href="../../posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html">Part 1</a> took the trees as given. Here we grow the first one. It’s fitted to the residuals of the starting prediction 0.5: −6.5, 3.5, 4.5 and −5.5 for doses 2, 8, 12 and 16.</p>
+<section id="similarity-how-well-a-group-of-residuals-agrees" class="level2">
+<h2 class="anchored" data-anchor-id="similarity-how-well-a-group-of-residuals-agrees">Similarity: how well a group of residuals agrees</h2>
+<p>XGBoost scores a group of residuals with a <strong>similarity score</strong>:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7Bsimilarity%7D%20=%20%5Cfrac%7B(%5Ctext%7Bsum%20of%20residuals%7D)%5E2%7D%7B%5Ctext%7Bnumber%20of%20residuals%7D%20+%20%5Clambda%7D%0A"></p>
+<p>Residuals with the same sign add up, and the score is high. Residuals with opposite signs cancel out, and the score is low. For now λ = 0. With all four residuals in one group:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cfrac%7B(-6.5%20+%203.5%20+%204.5%20-%205.5)%5E2%7D%7B4%7D%20=%20%5Cfrac%7B(-4)%5E2%7D%7B4%7D%20=%204%0A"></p>
+<p>That’s low: the residuals cancel out, so one number can’t describe them.</p>
+</section>
+<section id="gain-is-a-split-worth-it" class="level2">
+<h2 class="anchored" data-anchor-id="gain-is-a-split-worth-it">Gain: is a split worth it?</h2>
+<p>A split divides a group in two. Its <strong>gain</strong> is how much the similarity improves:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7Bgain%7D%20=%20%5Ctext%7Bsimilarity%7D_%5Ctext%7Bleft%7D%20+%20%5Ctext%7Bsimilarity%7D_%5Ctext%7Bright%7D%20-%20%5Ctext%7Bsimilarity%7D_%5Ctext%7Bparent%7D%0A"></p>
+<p>XGBoost tries every threshold between two neighbouring doses, keeps the split with the highest gain and repeats inside each side until it reaches <code>max_depth</code>:</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/split-search.gif" class="img-fluid"></p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">node</th>
+<th style="text-align: left;">split</th>
+<th style="text-align: right;">gain</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">root</td>
+<td style="text-align: left;">dose &lt; 5</td>
+<td style="text-align: right;"><strong>40.33</strong></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">root</td>
+<td style="text-align: left;">dose &lt; 10</td>
+<td style="text-align: right;">1.00</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">root</td>
+<td style="text-align: left;">dose &lt; 14</td>
+<td style="text-align: right;">27.00</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">right node</td>
+<td style="text-align: left;">dose &lt; 10</td>
+<td style="text-align: right;">10.67</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">right node</td>
+<td style="text-align: left;">dose &lt; 14</td>
+<td style="text-align: right;"><strong>60.17</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The search is greedy: it picks the best split at each node and never goes back. Each leaf then outputs the mean residual of its doses: −6.5, 4 and −5.5. With λ the formula becomes <code>sum of residuals / (number of residuals + λ)</code>. <a href="../../posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html">Part 3</a> shows where both formulas come from.</p>
+</section>
+<section id="γ-gamma-pruning-splits-that-dont-gain-enough" class="level2">
+<h2 class="anchored" data-anchor-id="γ-gamma-pruning-splits-that-dont-gain-enough">γ (gamma): pruning splits that don’t gain enough</h2>
+<p><code>gamma</code> is the minimum gain a split needs. After the tree is grown, XGBoost goes back from the bottom up and removes every split with <code>gain − γ &lt; 0</code>. It stops at the first split it keeps, so a weak split survives when a stronger split below it survives.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/gamma.gif" class="img-fluid"></p>
+<ul>
+<li><strong>γ = 45</strong>: the root’s gain (40.33) is below γ, but its child (60.17) is above, so both stay.</li>
+<li><strong>γ above 60.17</strong>: the child goes, then the root has only leaves below it and its gain is below γ, so it goes too. The tree becomes a single leaf, the mean of all residuals: −1.</li>
+</ul>
+<p>For a whole model, here are the two trees from part 1 with <code>gamma = 50</code>. The first tree keeps both splits, as above. The second tree’s gains are 19.76 and 29.48, both below 50, so it becomes a single leaf: the mean of its residuals, (−4.55 + 2.3 + 3.3 − 3.85) / 4 = −0.7, times 0.3:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(xgboost)</span>
+<span id="cb1-2"></span>
+<span id="cb1-3">d <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">dose =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>))</span>
+<span id="cb1-4">dtrain <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.DMatrix</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.matrix</span>(d[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dose"</span>]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> d<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y)</span>
+<span id="cb1-5"></span>
+<span id="cb1-6">fit_xgb <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(lambda, gamma, nrounds) {</span>
+<span id="cb1-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.train</span>(</span>
+<span id="cb1-8">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">params =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list</span>(</span>
+<span id="cb1-9">      <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">objective =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"reg:squarederror"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">base_score =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">eta =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>,</span>
+<span id="cb1-10">      <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">max_depth =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">lambda =</span> lambda, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">gamma =</span> gamma, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">tree_method =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"exact"</span></span>
+<span id="cb1-11">    ),</span>
+<span id="cb1-12">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> dtrain,</span>
+<span id="cb1-13">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nrounds =</span> nrounds</span>
+<span id="cb1-14">  )</span>
+<span id="cb1-15">}</span>
+<span id="cb1-16"></span>
+<span id="cb1-17">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit_xgb</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">lambda =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">gamma =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">50</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nrounds =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb1-18"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.model.dt.tree</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">model =</span> fit)[, .(Tree, ID, Feature, Split, Gain)]</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>    Tree     ID Feature Split     Gain
+   &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;    &lt;num&gt;
+1:     0    0-0    dose     5 40.33333
+2:     0    0-1    Leaf    NA -1.95000
+3:     0    0-2    dose    14 60.16667
+4:     0    0-3    Leaf    NA  1.20000
+5:     0    0-4    Leaf    NA -1.65000
+6:     1    1-0    Leaf    NA -0.21000</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(fit, dtrain)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] -1.66  1.49  1.49 -1.36</code></pre>
+</div>
+</div>
+<p>The xgboost paper writes the gain with a factor of ½. The R package reports the gain without it and compares that number with γ, and so do the numbers in this post. You can see it above: with the ½, the 60.17 split would be 30.08 and γ = 50 would prune it.</p>
+</section>
+<section id="λ-lambda-shrinking-the-leaves" class="level2">
+<h2 class="anchored" data-anchor-id="λ-lambda-shrinking-the-leaves">λ (lambda): shrinking the leaves</h2>
+<p><code>lambda</code> goes in the denominator of both formulas, the similarity and the leaf output. As λ grows, every leaf output moves toward zero, and leaves with few residuals move faster: with λ = 1, a leaf with one residual loses half of its output, and a leaf with two loses a third.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/lambda.gif" class="img-fluid"></p>
+<p>λ also lowers the gains, which means more splits fall below γ. With λ = 1:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit_xgb</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">lambda =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">gamma =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nrounds =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb5-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.model.dt.tree</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">model =</span> fit)[, .(Tree, ID, Feature, Split, Gain)]</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>    Tree     ID Feature Split       Gain
+   &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;      &lt;num&gt;
+1:     0    0-0    dose     5 19.4874992
+2:     0    0-1    Leaf    NA -0.9750000
+3:     0    0-2    dose    14 34.8958359
+4:     0    0-3    Leaf    NA  0.8000001
+5:     0    0-4    Leaf    NA -0.8250000</code></pre>
+</div>
+</div>
+<p>The gains drop from 40.33 and 60.17 to 19.49 and 34.90. The leaves, divided by 0.3, are −3.25, 2.67 and −2.75, where they were −6.5, 4 and −5.5. γ and λ work together: λ makes every split look less useful, and γ sets how useful it has to be.</p>
+<p>Next: <a href="../../posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html">part 3, gradients, hessians and classification</a>. The code for the animations is in <a href="https://github.com/Athospd/athosdamiani/tree/main/posts/2026-12-03-xgboost-by-hand-2-one-tree">this post’s folder on GitHub</a>.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <category>xgboost</category>
+  <category>concepts</category>
+  <category>r</category>
+  <category>animation</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/</guid>
+  <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
+<item>
+  <title>XGBoost by hand, part 3: gradients, hessians and classification</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/thumbnail.png" class="img-fluid"></p>
+<p>This is the last part of a series based on a slide deck I made, in Portuguese, that computes XGBoost by hand.</p>
+<ol type="1">
+<li><a href="../../posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html">A sum of small trees</a></li>
+<li><a href="../../posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html">How one tree is grown and pruned</a></li>
+<li><strong>Gradients, hessians and classification</strong> (this post)</li>
+</ol>
+<section id="where-the-formulas-come-from" class="level2">
+<h2 class="anchored" data-anchor-id="where-the-formulas-come-from">Where the formulas come from</h2>
+<p>Part 2 used two formulas without explaining them:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7Bleaf%20output%7D%20=%20%5Cfrac%7B%5Csum%20r%7D%7Bn%20+%20%5Clambda%7D%20%5Cqquad%20%5Ctext%7Bsimilarity%7D%20=%20%5Cfrac%7B(%5Csum%20r)%5E2%7D%7Bn%20+%20%5Clambda%7D%0A"></p>
+<p>Each new tree adds a number <img src="https://latex.codecogs.com/png.latex?w"> to the prediction of every row in a leaf. The best <img src="https://latex.codecogs.com/png.latex?w"> minimizes the loss of those rows, plus a penalty on <img src="https://latex.codecogs.com/png.latex?w">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bi%20%5Cin%20%5Ctext%7Bleaf%7D%7D%20L%5Cbig(y_i,%5C%20f(x_i)%20+%20w%5Cbig)%20+%20%5Ctfrac%7B1%7D%7B2%7D%20%5Clambda%20w%5E2%0A"></p>
+<p>XGBoost doesn’t minimize this directly. It replaces each <img src="https://latex.codecogs.com/png.latex?L"> with its second-order Taylor expansion around the current prediction. With <img src="https://latex.codecogs.com/png.latex?g_i"> and <img src="https://latex.codecogs.com/png.latex?h_i">, the first and second derivatives of the loss for row <img src="https://latex.codecogs.com/png.latex?i">, and <img src="https://latex.codecogs.com/png.latex?G"> and <img src="https://latex.codecogs.com/png.latex?H"> their sums over the leaf:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Csum_%7Bi%7D%20L%5Cbig(y_i,%20f(x_i)%5Cbig)%20+%20G%5C,w%20+%20%5Ctfrac%7B1%7D%7B2%7D(H%20+%20%5Clambda)%5C,w%5E2%0A"></p>
+<p>That’s a parabola in <img src="https://latex.codecogs.com/png.latex?w">. Its minimum is at</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Aw%5E*%20=%20-%5Cfrac%7BG%7D%7BH%20+%20%5Clambda%7D%0A"></p>
+<p>and at that minimum the loss drops by <img src="https://latex.codecogs.com/png.latex?%5Cfrac%7B1%7D%7B2%7D%5Cfrac%7BG%5E2%7D%7BH%20+%20%5Clambda%7D">. That is the similarity score, without the ½: a split’s gain is how much more the loss drops with two leaves than with one.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/newton.gif" class="img-fluid"></p>
+<p>For squared error, <img src="https://latex.codecogs.com/png.latex?L%20=%20%5Cfrac%7B1%7D%7B2%7D(y%20-%20f)%5E2">, so <img src="https://latex.codecogs.com/png.latex?g_i%20=%20-(y_i%20-%20f(x_i))%20=%20-r_i"> and <img src="https://latex.codecogs.com/png.latex?h_i%20=%201">. Then <img src="https://latex.codecogs.com/png.latex?G%20=%20-%5Csum%20r"> and <img src="https://latex.codecogs.com/png.latex?H%20=%20n">, which gives the formulas from part 2. The parabola is the loss itself, so the leaf output is the exact minimum.</p>
+<p>The ½ in the loss is a convention, and xgboost’s <code>reg:squarederror</code> uses it. Without it, <img src="https://latex.codecogs.com/png.latex?g%20=%20-2r"> and <img src="https://latex.codecogs.com/png.latex?h%20=%202">, and the leaf becomes <img src="https://latex.codecogs.com/png.latex?%5Cfrac%7B2%20%5Csum%20r%7D%7B2n%20+%20%5Clambda%7D">, the same thing with λ halved.</p>
+<p>For any other loss, the parabola is only an approximation, and each tree takes one Newton step toward the minimum. That’s why XGBoost works with any loss that has a first and second derivative: you give it <img src="https://latex.codecogs.com/png.latex?g"> and <img src="https://latex.codecogs.com/png.latex?h">, and the tree-growing code stays the same.</p>
+</section>
+<section id="classification" class="level2">
+<h2 class="anchored" data-anchor-id="classification">Classification</h2>
+<p>For a 0/1 target, XGBoost (<code>objective = "binary:logistic"</code>) works on the log-odds scale:</p>
+<ul>
+<li>the model <img src="https://latex.codecogs.com/png.latex?f(x)"> is a sum of trees, as before, but its output is a log-odds;</li>
+<li>the probability is <img src="https://latex.codecogs.com/png.latex?p%20=%201%20/%20(1%20+%20e%5E%7B-f%7D)">;</li>
+<li><code>base_score = 0.5</code> is a probability, so the starting log-odds is 0;</li>
+<li>the loss is the log loss, <img src="https://latex.codecogs.com/png.latex?L%20=%20-%5By%20%5Clog%20p%20+%20(1%20-%20y)%20%5Clog(1%20-%20p)%5D">.</li>
+</ul>
+<p>Its derivatives with respect to <img src="https://latex.codecogs.com/png.latex?f"> are <img src="https://latex.codecogs.com/png.latex?g%20=%20p%20-%20y"> and <img src="https://latex.codecogs.com/png.latex?h%20=%20p(1%20-%20p)">, so the residual is still <img src="https://latex.codecogs.com/png.latex?y%20-%20p">, and the formulas become</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Ctext%7Bleaf%20output%7D%20=%20%5Cfrac%7B%5Csum%20(y%20-%20p)%7D%7B%5Csum%20p(1%20-%20p)%20+%20%5Clambda%7D%20%5Cqquad%20%5Ctext%7Bsimilarity%7D%20=%20%5Cfrac%7B%5Cleft(%5Csum%20(y%20-%20p)%5Cright)%5E2%7D%7B%5Csum%20p(1%20-%20p)%20+%20%5Clambda%7D%0A"></p>
+<p>Same four doses, now with y = 0, 1, 1, 0:</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/classification.gif" class="img-fluid"></p>
+<p>In round 1 every p is 0.5, so the residuals are ±0.5 and each row’s hessian is 0.25. The leaf for doses 8 and 12 outputs (0.5 + 0.5) / (0.25 + 0.25) = 2. Times 0.3 that’s 0.6 on the log-odds scale, and p goes from 0.5 to 0.646. After two trees, p is 0.256 for the zeros and 0.744 for the ones.</p>
+</section>
+<section id="a-trap-min_child_weight" class="level2">
+<h2 class="anchored" data-anchor-id="a-trap-min_child_weight">A trap: min_child_weight</h2>
+<p>Fit those four rows with xgboost’s defaults and nothing happens: no split, and every prediction stays at 0.5.</p>
+<p><code>min_child_weight</code> (default 1) is not a minimum number of rows. It’s a minimum <strong>cover</strong>, the sum of the hessians in a leaf. For squared error <img src="https://latex.codecogs.com/png.latex?h%20=%201">, so cover equals the number of rows. For log loss <img src="https://latex.codecogs.com/png.latex?h%20=%20p(1%20-%20p)">, which is at most 0.25:</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/cover.png" class="img-fluid"></p>
+<p>Our root has a cover of 4 × 0.25 = 1, so every possible leaf has less than 1, and XGBoost doesn’t split. With <code>min_child_weight = 0</code>, xgboost reproduces the numbers above:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(xgboost)</span>
+<span id="cb1-2"></span>
+<span id="cb1-3">d <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">dose =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span>
+<span id="cb1-4">dtrain <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.DMatrix</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.matrix</span>(d[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dose"</span>]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> d<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y)</span>
+<span id="cb1-5"></span>
+<span id="cb1-6">fit_clf <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(min_child_weight) {</span>
+<span id="cb1-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.train</span>(</span>
+<span id="cb1-8">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">params =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list</span>(</span>
+<span id="cb1-9">      <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">objective =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"binary:logistic"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">base_score =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">eta =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">max_depth =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>,</span>
+<span id="cb1-10">      <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">lambda =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">gamma =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">min_child_weight =</span> min_child_weight, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">tree_method =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"exact"</span></span>
+<span id="cb1-11">    ),</span>
+<span id="cb1-12">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> dtrain,</span>
+<span id="cb1-13">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nrounds =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb1-14">  )</span>
+<span id="cb1-15">}</span>
+<span id="cb1-16"></span>
+<span id="cb1-17"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit_clf</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">min_child_weight =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), dtrain)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 0.5 0.5 0.5 0.5</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit_clf</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">min_child_weight =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb3-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">xgb.model.dt.tree</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">model =</span> fit)[, .(Tree, ID, Feature, Split, Gain, Cover)]</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>     Tree     ID Feature Split       Gain     Cover
+    &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;      &lt;num&gt;     &lt;num&gt;
+ 1:     0    0-0    dose    14  1.3333334 1.0000000
+ 2:     0    0-1    dose     5  2.6666668 0.7500000
+ 3:     0    0-2    Leaf    NA -0.6000000 0.2500000
+ 4:     0    0-3    Leaf    NA -0.6000000 0.2500000
+ 5:     0    0-4    Leaf    NA  0.6000000 0.5000000
+ 6:     1    1-0    dose    14  0.7317489 0.9151370
+ 7:     1    1-1    dose     5  1.4634978 0.6863527
+ 8:     1    1-2    Leaf    NA -0.4646435 0.2287842
+ 9:     1    1-3    Leaf    NA -0.4646435 0.2287842
+10:     1    1-4    Leaf    NA  0.4646435 0.4575685</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(fit, dtrain)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 0.2564231 0.7435769 0.7435769 0.2564231</code></pre>
+</div>
+</div>
+<p>The <code>Cover</code> column is <img src="https://latex.codecogs.com/png.latex?%5Csum%20p(1%20-%20p)">: 1 at the first root, 0.915 at the second, once p has moved away from 0.5. The leaves are ±0.6 and then ±0.465, which are ±2 and ±1.549 times 0.3. xgboost splits first at 14 instead of 5. Both have the same gain here (1.33), and the final predictions are the same.</p>
+<p>This matters on real data too. With rare events, most predicted probabilities end up close to 0, each row adds almost nothing to the cover, and the default <code>min_child_weight = 1</code> can need a hundred rows or more per leaf.</p>
+</section>
+<section id="two-more-hyperparameters-subsample-and-colsample" class="level2">
+<h2 class="anchored" data-anchor-id="two-more-hyperparameters-subsample-and-colsample">Two more hyperparameters: subsample and colsample</h2>
+<p><code>subsample</code> gives each tree a random share of the rows. <code>colsample_bytree</code> and <code>colsample_bynode</code> do the same with columns, per tree or per split. Each tree sees a different part of the data, so the trees are less alike and the model depends less on a few rows or a few features.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/subsample.gif" class="img-fluid"></p>
+</section>
+<section id="the-hyperparameters-from-xgboost-to-tidymodels" class="level2">
+<h2 class="anchored" data-anchor-id="the-hyperparameters-from-xgboost-to-tidymodels">The hyperparameters, from xgboost to tidymodels</h2>
+<p>Every hyperparameter in this series, with its xgboost default and its name in parsnip’s <code>boost_tree()</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 34%">
+<col style="width: 21%">
+<col style="width: 21%">
+<col style="width: 21%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">what it does</th>
+<th style="text-align: left;">xgboost</th>
+<th style="text-align: right;">default</th>
+<th style="text-align: left;">parsnip</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">number of trees</td>
+<td style="text-align: left;"><code>nrounds</code></td>
+<td style="text-align: right;"></td>
+<td style="text-align: left;"><code>trees</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">learning rate ε, multiplies each tree</td>
+<td style="text-align: left;"><code>eta</code></td>
+<td style="text-align: right;">0.3</td>
+<td style="text-align: left;"><code>learn_rate</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">maximum depth of each tree</td>
+<td style="text-align: left;"><code>max_depth</code></td>
+<td style="text-align: right;">6</td>
+<td style="text-align: left;"><code>tree_depth</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">minimum gain to keep a split, γ</td>
+<td style="text-align: left;"><code>gamma</code></td>
+<td style="text-align: right;">0</td>
+<td style="text-align: left;"><code>loss_reduction</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">penalty in the leaf and similarity denominators, λ</td>
+<td style="text-align: left;"><code>lambda</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;">engine argument</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">minimum cover (sum of hessians) per leaf</td>
+<td style="text-align: left;"><code>min_child_weight</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;"><code>min_n</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">share of rows per tree</td>
+<td style="text-align: left;"><code>subsample</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;"><code>sample_size</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">share of columns per split</td>
+<td style="text-align: left;"><code>colsample_bynode</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: left;"><code>mtry</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">starting prediction</td>
+<td style="text-align: left;"><code>base_score</code></td>
+<td style="text-align: right;">estimated</td>
+<td style="text-align: left;">engine argument</td>
+</tr>
+</tbody>
+</table>
+<p><code>mtry</code> is a number of columns, and parsnip converts it to the proportion xgboost expects (<code>counts = TRUE</code> in <code>parsnip::xgb_train()</code>). Engine arguments go in <code>set_engine("xgboost", lambda = 1)</code>.</p>
+</section>
+<section id="what-i-left-out" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-left-out">What I left out</h2>
+<ul>
+<li><strong><code>tree_method = "hist"</code></strong>, the default, groups each feature into bins and only tries thresholds between bins. It’s much faster on large data.</li>
+<li><strong>Missing values</strong>: each split learns a default direction for them (the <code>Missing</code> column in <code>xgb.model.dt.tree()</code>).</li>
+<li><strong><code>alpha</code></strong>, an L1 penalty on the leaf outputs, next to λ’s L2.</li>
+</ul>
+<p>The code for the animations is in <a href="https://github.com/Athospd/athosdamiani/tree/main/posts/2026-12-03-xgboost-by-hand-3-math-and-classification">this post’s folder on GitHub</a>, and the XGBoost implementation it uses is in <a href="https://github.com/Athospd/athosdamiani/tree/main/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees">part 1’s folder</a>.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <category>xgboost</category>
+  <category>concepts</category>
+  <category>r</category>
+  <category>animation</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/</guid>
+  <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>PDP and ICE plots: how does the model use a feature?</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -9140,2258 +9964,6 @@ font-style: inherit;">"Gráfico da relação entre o número de variáveis multi
   <guid>https://athospd.github.io/athosdamiani/posts/2018-05-22-arvore-e-multicolinearidade/</guid>
   <pubDate>Tue, 22 May 2018 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2018-05-22-arvore-e-multicolinearidade/banner-arvore-e-multicolinearidade.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>Bring it on - Guess The Correlation Kaggle Competition</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2018-03-29-guess-the-correlation/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>Hellooo community</p>
-<p>We launched <a href="https://www.kaggle.com/c/guess-the-correlation/">a Kaggle competition</a> and now it’s time to show you are a DATA SCIENCE Jedi! =D</p>
-<p>Link: <a href="https://www.kaggle.com/c/guess-the-correlation/">https://www.kaggle.com/c/guess-the-correlation/</a></p>
-<p>We did this for sport, please don’t try to find any use for this application =P.</p>
-<section id="the-game" class="level2">
-<h2 class="anchored" data-anchor-id="the-game">The Game</h2>
-<p>The <a href="http://guessthecorrelation.com/">Guess The Correlation</a> website puts a human face to face with a scatterplot and then challenges them to guess its linear correlation.</p>
-<p>Our Kaggle challenge is built the same way. For example: what would you guess is the correlation of the data in the figure below?</p>
-<center>
-<img src="https://athospd.github.io/athosdamiani/posts/2018-03-29-guess-the-correlation/exemplo_img.webp" class="img-fluid">
-</center>
-<p>We generated 200 thousand png images like the one above, and each one has its correlation labeled so we can train a little model.</p>
-</section>
-<section id="goal" class="level2">
-<h2 class="anchored" data-anchor-id="goal">Goal</h2>
-<p>The goal is simple and direct: build a robot that computes the (linear) correlation just by looking at the scatterplot.</p>
-<p>In <em>machine learnese</em>, we want</p>
-<center>
-<img src="https://athospd.github.io/athosdamiani/posts/2018-03-29-guess-the-correlation/f_img_92.webp" class="img-fluid">
-</center>
-<p>where this <strong>f</strong> is worthy of being the <strong>f</strong> in <strong>F@!#</strong>.</p>
-</section>
-<section id="initial-guess" class="level2">
-<h2 class="anchored" data-anchor-id="initial-guess">Initial guess</h2>
-<p><a href="https://github.com/jtrecenti">Julião</a> has already been working on this problem and took an initial shot at the code for you to get inspired. Well, “initial” is a stretch, because he went straight to a CNN with the help of the <a href="https://github.com/decryptr/decryptr">decryptr</a> package:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(keras)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyverse)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(decryptr)</span>
-<span id="cb1-4"></span>
-<span id="cb1-5">path <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"."</span></span>
-<span id="cb1-6">arqs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dir</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">paste0</span>(path,  <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"/train_imgs"</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">full.names =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>)</span>
-<span id="cb1-7">resp <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> readr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">read_csv</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">paste0</span>(path,  <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"/train_responses.csv"</span>))</span>
-<span id="cb1-8"></span>
-<span id="cb1-9">i_train <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nrow</span>(resp), <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10000</span>)</span>
-<span id="cb1-10">arqs_train <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> arqs[i_train]</span>
-<span id="cb1-11">arqs_test <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> arqs[<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>i_train]</span>
-<span id="cb1-12"></span>
-<span id="cb1-13">gen <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">batch_size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">arqs =</span> arqs_train) {</span>
-<span id="cb1-14">  f <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>() {</span>
-<span id="cb1-15">    a <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sort</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample</span>(arqs, batch_size))</span>
-<span id="cb1-16">    imgs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> decryptr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">read_captcha</span>(a)</span>
-<span id="cb1-17">    captchas_t <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> purrr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">transpose</span>(imgs)</span>
-<span id="cb1-18">    xs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> captchas_t<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>x</span>
-<span id="cb1-19">    xs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> abind<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">abind</span>(xs, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">along =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>)</span>
-<span id="cb1-20">    a_clean <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> a <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb1-21">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">basename</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb1-22">      tools<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">file_path_sans_ext</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb1-23">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tolower</span>()</span>
-<span id="cb1-24">    corr <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> resp <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb1-25">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(id <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%in%</span> a_clean) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb1-26">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(id) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb1-27">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">pull</span>(corr)</span>
-<span id="cb1-28">    data <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">list</span>(xs, corr)</span>
-<span id="cb1-29">    data</span>
-<span id="cb1-30">  }</span>
-<span id="cb1-31">  f</span>
-<span id="cb1-32">}</span>
-<span id="cb1-33"></span>
-<span id="cb1-34"></span>
-<span id="cb1-35"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Create model</span></span>
-<span id="cb1-36">model <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">keras_model_sequential</span>()</span>
-<span id="cb1-37">model <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-38">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_conv_2d</span>(</span>
-<span id="cb1-39">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">input_shape =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">150</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">150</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>),</span>
-<span id="cb1-40">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">filters =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">kernel_size =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>),</span>
-<span id="cb1-41">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">padding =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same"</span>,</span>
-<span id="cb1-42">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">activation =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"relu"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-43">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_max_pooling_2d</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-44">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_conv_2d</span>(</span>
-<span id="cb1-45">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">filters =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">32</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">kernel_size =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>),</span>
-<span id="cb1-46">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">padding =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same"</span>,</span>
-<span id="cb1-47">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">activation =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"relu"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-48">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_max_pooling_2d</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-49">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_conv_2d</span>(</span>
-<span id="cb1-50">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">filters =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">64</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">kernel_size =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>),</span>
-<span id="cb1-51">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">padding =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same"</span>,</span>
-<span id="cb1-52">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">activation =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"relu"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-53">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_max_pooling_2d</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-54">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_flatten</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-55">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_dense</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">units =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">300</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-56">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_dropout</span>(.<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-57">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_dense</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">units =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">activation =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tanh"</span>)</span>
-<span id="cb1-58"></span>
-<span id="cb1-59"></span>
-<span id="cb1-60"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Compile and fit model</span></span>
-<span id="cb1-61">model <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-62">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">compile</span>(</span>
-<span id="cb1-63">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">optimizer =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"sgd"</span>,</span>
-<span id="cb1-64">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">loss =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mean_squared_error"</span>,</span>
-<span id="cb1-65">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">metrics =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mean_squared_error"</span>)</span>
-<span id="cb1-66"></span>
-<span id="cb1-67">model <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-68">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit_generator</span>(</span>
-<span id="cb1-69">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gen</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>, arqs_train),</span>
-<span id="cb1-70">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">steps_per_epoch =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>,</span>
-<span id="cb1-71">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">validation_data =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gen</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>, arqs_test),</span>
-<span id="cb1-72">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">validation_steps =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span></span>
-<span id="cb1-73">  )</span></code></pre></div></div>
-</div>
-<p>So? Can you get it 100% right? Or is it impossible?</p>
-<p>Happy R’ing!</p>
-
-
-</section>
-
- ]]></description>
-  <category>announcements</category>
-  <category>kaggle</category>
-  <category>deep learning</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2018-03-29-guess-the-correlation/</guid>
-  <pubDate>Thu, 29 Mar 2018 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2018-03-29-guess-the-correlation/guess-the-correlation.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>How to make R tell you on telegram that bitcoin is cheap</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>The highlight of the story is R sending a message to Telegram. Just to get you motivated, I’ll tell you about something fun I did with telegram and bitcoin prices.</p>
-<div class="cell" data-layout-align="center">
-<div class="cell-output-display">
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/r_telegram.gif" class="img-fluid quarto-figure quarto-figure-center figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>Hero of the day: <a href="https://github.com/lbraglia">Luca Biglia</a>, author of the R <code>telegram</code> package.</p>
-<section id="what-well-do" class="level1">
-<h1>What we’ll do</h1>
-<p>As I mentioned, I’ll build a <strong>bitcoin tracker</strong> to illustrate, and by the end of the post we’ll have made R send a telegram when the price of bitcoin hits a given level.</p>
-<div class="cell" data-layout-align="center">
-<div class="cell-output-display">
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/serie_bitcoin.webp" class="img-fluid quarto-figure quarto-figure-center figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<section id="ingredients" class="level2">
-<h2 class="anchored" data-anchor-id="ingredients">Ingredients</h2>
-<p>For today’s craft project we’ll need:</p>
-<ul>
-<li>A <a href="https://core.telegram.org/bots">telegram bot</a></li>
-<li>The R package <code>library(telegram)</code></li>
-<li>The <a href="https://blinktrade.com/docs/">BlinkTrade</a> API</li>
-<li>String and a tube of glue</li>
-</ul>
-<p>The steps we need to follow to get there are:</p>
-<ol type="1">
-<li>Create an .Rproj (RStudio project).</li>
-<li>install and load the R <code>telegram</code> package.</li>
-<li>Create a telegram bot with the help of <a href="https://telegram.me/botfather">BotFather</a>.</li>
-<li>Connect R to the bot.</li>
-<li>Query and store bitcoin prices every 30 seconds.</li>
-<li>create an infinite loop in R to track the prices nonstop.</li>
-<li>Make R send us a message when the price of bitcoin is above X, for example.</li>
-<li>(extra) Come up with wild ideas of what to do with telegram + R.</li>
-</ol>
-</section>
-<section id="introduction-to-the-components" class="level2">
-<h2 class="anchored" data-anchor-id="introduction-to-the-components">Introduction to the components</h2>
-<p>First of all, a brief introduction to the things that will show up here:</p>
-<ul>
-<li><a href="https://telegram.org/">telegram</a>: just like Whatsapp, but better.</li>
-<li><a href="https://telegram.me/botfather">BotFather</a>: a contact on your phone (on telegram) that helps you create a telegram bot.</li>
-<li><a href="https://en.wikipedia.org/wiki/Bitcoin">bitcoin</a>: a successful digital currency.</li>
-<li><a href="https://blinktrade.com/docs/">BlinkTrade</a>: among other things, provides an API for real-time bitcoin values.</li>
-</ul>
-</section>
-<section id="bitcoin-tracker" class="level2">
-<h2 class="anchored" data-anchor-id="bitcoin-tracker">Bitcoin tracker</h2>
-<p>Go ahead and create your .Rproj, run <code>install.packages("telegram");library(telegram)</code> and let’s go straight to the third step.</p>
-<section id="step-3-telegram-bot---create-a-bot" class="level3">
-<h3 class="anchored" data-anchor-id="step-3-telegram-bot---create-a-bot">Step 3: Telegram bot - Create a bot</h3>
-<p>A bot is like one more person in your telegram contact list, except they are machines instead of humans and respond to specific commands. The fun part is that you can customize these commands any way you like! You just need a purpose and to know how to program it.</p>
-<p>The README on the <a href="https://github.com/lbraglia/telegram">package’s github</a> is very good! I’ll summarize what’s there with small changes:</p>
-<ol type="1">
-<li>Go to your telegram and search for BotFather as if you were looking for a person in your contact list. Start a chat with him!</li>
-<li>Send the text “/start” and then “/newbot”. Give your bot a name (it can be a cute name) and then a username for your bot, which must end in <em>bot</em>.</li>
-<li>Now copy the token BotFather sent you and paste it into <code>.Renviron</code>. My bot has the username <code>AthosDamianiBot</code>, so I should name the variable like this:</li>
-</ol>
-<div class="cell" data-layout-align="center">
-<div class="cell-output-display">
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/Renvirom_1.webp" class="img-fluid quarto-figure quarto-figure-center figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>If you use this naming convention you can use the <code>bot_token()</code> function to get your token. Otherwise you’ll have to resort to <code>Sys.getenv()</code>.</p>
-<p><strong>NOTE:</strong> Restart R so that <code>.Renviron</code> takes effect.</p>
-</section>
-<section id="step-4-telegram-bot---connect-to-r" class="level3">
-<h3 class="anchored" data-anchor-id="step-4-telegram-bot---connect-to-r">Step 4: Telegram bot - Connect to R</h3>
-<ol type="1">
-<li>Load the package and create a <code>TGBot</code> object for the bot you created earlier:</li>
-</ol>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(telegram)</span>
-<span id="cb1-2"></span>
-<span id="cb1-3">bot <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> TGBot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">new</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">token =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bot_token</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'AthosDamianiBot'</span>))</span>
-<span id="cb1-4"></span>
-<span id="cb1-5">bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">getMe</span>()</span></code></pre></div></div>
-</div>
-<ol start="2" type="1">
-<li><p>Now we need the <code>chat_id</code>. To get it, search for your bot on telegram as if it were a contact (just like you did with BotFather) and start a chat with it.</p></li>
-<li><p>In R, call the <code>bot$getUpdates()</code> method to get the messages you sent it into R and, finally, find the <code>chat_id</code> hidden in <code>msgs</code>.</p></li>
-</ol>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">msgs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">getUpdates</span>()</span>
-<span id="cb2-2"></span>
-<span id="cb2-3">msgs<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>message<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>chat<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>id[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]</span>
-<span id="cb2-4"></span>
-<span id="cb2-5">[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>] <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">135717340</span></span></code></pre></div></div>
-</div>
-<ol start="4" type="1">
-<li>With the <code>chat_id</code> in hand, set it as the default <code>chat_id</code>.</li>
-</ol>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_default_chat_id</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">135717340</span>)</span></code></pre></div></div>
-</div>
-<p>At this point we’re ready to interact with our bot!</p>
-</section>
-<section id="step-5-query-bitcoin-prices" class="level3">
-<h3 class="anchored" data-anchor-id="step-5-query-bitcoin-prices">Step 5: Query bitcoin prices</h3>
-<p>Bitcoin prices are provided by the <a href="https://blinktrade.com/docs/">BlinkTrade</a> API, which is very simple to use: just grab the json that the url in the code below returns. While I’m at it, I give it a little polish to make it a data.frame with the query date attached.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(jsonlite)</span>
-<span id="cb4-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyverse)</span>
-<span id="cb4-3"></span>
-<span id="cb4-4">safe_fromJSON <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">safely</span>(fromJSON, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.numeric</span>(<span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NA</span>))</span>
-<span id="cb4-5">nova_consulta_list <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">safe_fromJSON</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"https://api.blinktrade.com/api/v1/BRL/ticker?crypto_currency=BTC"</span>)</span>
-<span id="cb4-6"></span>
-<span id="cb4-7">nova_consulta <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> nova_consulta_list<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>result <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-8">        as.tibble <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-9">        <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">timestamp =</span> lubridate<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">now</span>())</span>
-<span id="cb4-10"></span>
-<span id="cb4-11">nova_consulta</span>
-<span id="cb4-12"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># A tibble: 1 x 9</span></span>
-<span id="cb4-13">      high      vol      buy  last      low   pair  sell vol_brl           timestamp</span>
-<span id="cb4-14">     <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span>    <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span>    <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span>    <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span>  <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>chr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span>   <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dbl<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span>              <span class="er" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">&lt;</span>dttm<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span></span>
-<span id="cb4-15"><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14438.21</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">511.5911</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14077.01</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14200</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">13801.04</span> BTCBRL <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14200</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">7257317</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2017-08-18</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">17</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">09</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">44</span></span></code></pre></div></div>
-</div>
-<p><strong>NOTE:</strong> I used the <code>safely()</code> adverb because the API can choke at any moment, which would make R return an error that would stop the price tracking.</p>
-</section>
-<section id="step-6-infinite-loop-to-track-the-prices" class="level3">
-<h3 class="anchored" data-anchor-id="step-6-infinite-loop-to-track-the-prices">Step 6: Infinite loop to track the prices</h3>
-<p>The skeleton of the tracker is made of an infinite loop (<code>while(TRUE)</code>), a <code>historico.RData</code> data.frame, a wait time between one query and the next (30 seconds by default) and the query itself.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># initializes historico.RData</span></span>
-<span id="cb5-2"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># historico &lt;- nova_consulta</span></span>
-<span id="cb5-3"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># save(historico, file = "historico.RData")</span></span>
-<span id="cb5-4"></span>
-<span id="cb5-5">acompanhar_bitcoin <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">frequencia =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">30</span>) {</span>
-<span id="cb5-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">load</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"historico.RData"</span>)</span>
-<span id="cb5-7"></span>
-<span id="cb5-8">  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># infinite loop</span></span>
-<span id="cb5-9">  <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">while</span>(<span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>) {</span>
-<span id="cb5-10">    <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># gets the brazilian bitcoin quote (BTCBRL) from the blinktrade API</span></span>
-<span id="cb5-11">    nova_consulta_list <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">safe_fromJSON</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"https://api.blinktrade.com/api/v1/BRL/ticker?crypto_currency=BTC"</span>)</span>
-<span id="cb5-12"></span>
-<span id="cb5-13">    <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># checks whether the API returned a list</span></span>
-<span id="cb5-14">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"list"</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%in%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">class</span>(nova_consulta_list<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>result)) {</span>
-<span id="cb5-15">      nova_consulta <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> nova_consulta_list<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>result <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb5-16">        as.tibble <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb5-17">        <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">timestamp =</span> lubridate<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">now</span>())</span>
-<span id="cb5-18"></span>
-<span id="cb5-19">      <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># ---------------------</span></span>
-<span id="cb5-20">      <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#</span></span>
-<span id="cb5-21">      <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># space reserved for the rules!</span></span>
-<span id="cb5-22">      <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#</span></span>
-<span id="cb5-23">      <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># ---------------------</span></span>
-<span id="cb5-24"></span>
-<span id="cb5-25">      <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># stores the query</span></span>
-<span id="cb5-26">      historico <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bind_rows</span>(historico, nova_consulta)</span>
-<span id="cb5-27">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">save</span>(historico, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">file =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"historico.RData"</span>)</span>
-<span id="cb5-28">    }</span>
-<span id="cb5-29">  }</span>
-<span id="cb5-30">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Sys.sleep</span>(frequencia)</span>
-<span id="cb5-31">}</span></code></pre></div></div>
-</div>
-</section>
-<section id="step-7-rules-for-telegram-messages" class="level3">
-<h3 class="anchored" data-anchor-id="step-7-rules-for-telegram-messages">Step 7: Rules for telegram messages</h3>
-<p>Now it’s time to decide what the bot should warn us about! I left two simple examples below using the <code>bot$sendMessage()</code> method, which, as the name suggests, makes the bot send us a message. Now, every time the price of bitcoin is below R$13,600 or above R$14,600 I’ll know right away!</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># if the quote value meets some criterion, sends a message via telegram.</span></span>
-<span id="cb6-2"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(nova_consulta<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>buy <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&lt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">13600</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> nova_consulta<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>last <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">13900</span>) {</span>
-<span id="cb6-3">  bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sendMessage</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'baixa!'</span>)</span>
-<span id="cb6-4">  bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sendMessage</span>(nova_consulta<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>buy)</span>
-<span id="cb6-5">}</span>
-<span id="cb6-6"></span>
-<span id="cb6-7"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># ...</span></span>
-<span id="cb6-8"></span>
-<span id="cb6-9"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(nova_consulta<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>buy <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14600</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&amp;</span> nova_consulta<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>last <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&lt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14500</span>) {</span>
-<span id="cb6-10">  bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sendMessage</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'alta!'</span>)</span>
-<span id="cb6-11">  bot<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sendMessage</span>(nova_consulta<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>buy)</span>
-<span id="cb6-12">}</span></code></pre></div></div>
-</div>
-</section>
-<section id="extra-step-wild-ideas-of-what-to-do-with-telegram-r" class="level3">
-<h3 class="anchored" data-anchor-id="extra-step-wild-ideas-of-what-to-do-with-telegram-r">Extra Step: Wild ideas of what to do with telegram + R</h3>
-<p>Creativity rules here. You can send plots, sounds, stickers and any kind of media. I made a ggplot to keep an eye on the trend, so I could ask my bot to show me the plot at any time.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># ... this goes inside the acompanhar_bitcoin() function</span></span>
-<span id="cb7-2">p <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(historico <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb7-3">              <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gather</span>(indicador, valor, high, low, buy, sell, last)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb7-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_line</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> timestamp, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> valor, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> indicador))</span>
-<span id="cb7-5"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">print</span>(p)</span></code></pre></div></div>
-</div>
-<p>You can also program commands to pass to the Bot so it builds something for us, for example, you could create a command to buy or sell bitcoins in real time!</p>
-<p>Julio once created a bot that was practically R itself: you sent code as a message and it returned R’s output! Later I’ll ask him to post something about it.</p>
-<p>Anyway, there’s room to be clever here. All it takes is that brilliant shower idea.</p>
-<p>Homework: - Send the “gemidão do zap” (a Brazilian prank audio) to 3 friends with a line of code.</p>
-<p>cheers!</p>
-
-
-</section>
-</section>
-</section>
-
- ]]></description>
-  <category>tutorials</category>
-  <category>telegram</category>
-  <category>bitcoin</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/</guid>
-  <pubDate>Sat, 19 Aug 2017 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/r_telegram_bitcoin.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>Logistic Regression in: the world’s smallest deep learning</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<section id="goals" class="level2">
-<h2 class="anchored" data-anchor-id="goals">Goals</h2>
-<p>The purpose of this post is to:</p>
-<ul>
-<li>learn how to fit a logistic regression with keras</li>
-<li>learn how to do a PCA with keras</li>
-<li>bring Deep Learning closer to what most data analysts already knew.</li>
-<li>encourage everyone who came before deep learning to study it and get comfortable with what’s new around it.</li>
-<li>show that many professionals in the machine learning field already knew a large part of what deep learning uses.</li>
-<li>raise a discussion about some myths that are not constructive for the data analyst community.</li>
-</ul>
-</section>
-<section id="motivation" class="level2">
-<h2 class="anchored" data-anchor-id="motivation">Motivation</h2>
-<p>I read statisticians, computer scientists, data engineers and the like questioning the future of Machine Learning and whether everything we knew before about statistical modeling had become obsolete (like this question on Quora: <a href="https://www.quora.com/Should-I-quit-machine-learning">Should I Quit Machine Learning?</a>).</p>
-<p>And in conversations with people close to me I noticed some excitement about the novelty and frustration with the “obsolescence” of what they had spent time studying before.</p>
-<p>To make it worse, opportunists rode this wave to do malicious marketing aimed at devaluing and dividing the data analyst community. Something very similar to what happened with other buzzwords like <em>data science</em>, <em>big data</em>, <em>Python versus R</em> and <em>machine learning</em> itself. Before, there was the classic advertising that company X used MACHINE LEARNING instead of predictive models. Now things have evolved and they resort to the word Deep Learning.</p>
-<p>What really matters:</p>
-<ol type="1">
-<li>Deep Learning is big news and has put Artificial Intelligence in the spotlight.</li>
-<li>Whoever knew Machine Learning before will be able to apply 95% of their knowledge in Deep Learning applications (including bayesianism, bootstrap, inference, probability and the whole lot).</li>
-<li>Deep Learning has to be seen as one more tool in the data analyst’s toolbox, not a replacement.</li>
-</ol>
-<p>And to address this question I decided to fit a logistic regression using deep learning so that everyone who has ever fit a logistic regression can say they have built a neural network too! I confess a slightly provocative motivation, but what fun would it be otherwise? =P</p>
-</section>
-<section id="what-well-do" class="level2">
-<h2 class="anchored" data-anchor-id="what-well-do">What we’ll do</h2>
-<ul>
-<li>Logistic regression for <img src="https://latex.codecogs.com/png.latex?Y_1"> (with <code>glm</code>)</li>
-<li>Deep Learning for <img src="https://latex.codecogs.com/png.latex?Y_1"> (with <code>keras</code>)</li>
-<li>Show that logistic regression is not the best for <img src="https://latex.codecogs.com/png.latex?Y_2"> and that Deep Learning goes beyond the limitation of linear models (with <code>glm</code>)</li>
-<li>Deep Learning for <img src="https://latex.codecogs.com/png.latex?Y_2"> (with <code>keras</code>)</li>
-</ul>
-<p>Let’s get to work.</p>
-<section id="packages" class="level3">
-<h3 class="anchored" data-anchor-id="packages">Packages</h3>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(keras)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(dplyr)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyr)</span>
-<span id="cb1-4"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(forcats)</span>
-<span id="cb1-5"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(ggplot2)</span></code></pre></div></div>
-</div>
-</section>
-</section>
-<section id="logistic-regression-versus-deep-learning" class="level2">
-<h2 class="anchored" data-anchor-id="logistic-regression-versus-deep-learning">Logistic regression versus Deep Learning</h2>
-<p>Time to fit models to the same data in two different ways: logistic regression with <code>glm</code> and deep learning with <code>keras</code>.</p>
-<section id="simulated-data" class="level3">
-<h3 class="anchored" data-anchor-id="simulated-data">Simulated data</h3>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">logit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(p) <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">log</span>(p) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">log</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> p)</span>
-<span id="cb2-2">logistic <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(x) <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">exp</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span>x))</span>
-<span id="cb2-3"></span>
-<span id="cb2-4">n <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100000</span></span>
-<span id="cb2-5"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">19880923</span>)</span>
-<span id="cb2-6">df <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">data_frame</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">runif</span>(n, <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2.5</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y_1 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rbinom</span>(n, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">prob =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logistic</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> x)), <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># y_1</span></span>
-<span id="cb2-8">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y_2 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rbinom</span>(n, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">prob =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logistic</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tanh</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> x)))) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># y_2</span></span></code></pre></div></div>
-</div>
-<p>The code above created two response variables (<em>targets</em>). In mathematical notation, they are defined as follows:</p>
-<p><strong>Response <code>y_1</code></strong></p>
-<p><img src="https://latex.codecogs.com/png.latex?E%5BY_1%7Cx%5D%20=%20%5Ctext%7Blogistic%7D%7B(-1%20+%202x)%7D%20=%20%5Cfrac%7B1%7D%7B1%20+%20e%5E%7B%7B-(-1%20+%202x)%7D%7D%7D"></p>
-<p><strong>Response <code>y_2</code></strong></p>
-<p><img src="https://latex.codecogs.com/png.latex?E%5BY_2%7Cx%5D%20=%20%5Ctext%7Blogistic%7D%7B(-1%20+%202%5Ctanh(-1%20+%202x))%7D%20=%20%5Cfrac%7B1%7D%7B1%20+%20e%5E%7B%7B-(-1%20+%202%5Ctanh(-1%20+%202x))%7D%7D%7D"></p>
-<p><img src="https://latex.codecogs.com/png.latex?x"> is linear in the logit of <code>y_1</code>, so logistic regression will do well at finding the parameters <img src="https://latex.codecogs.com/png.latex?-1"> and <img src="https://latex.codecogs.com/png.latex?2">. However, <img src="https://latex.codecogs.com/png.latex?x"> is not linear in the logit of <code>y_2</code>, so logistic regression won’t be able to faithfully represent the generator of <code>y_2</code>.</p>
-<p><strong>NOTE 1:</strong> The form <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Blogistic%7D%7B(%5Cbeta_0%20+%20%5Cbeta_1%5Ctanh(%5Cbeta_2%20+%20%5Cbeta_3X))%7D"> has parameters inside the <code>tanh</code> function, which means our hypothesis for <img src="https://latex.codecogs.com/png.latex?E%5BY_2%7Cx%5D"> is no longer <strong>linear</strong> in the parameters. That’s why linear models (as the name suggests) are no longer suitable. And <strong>non-linearity</strong> is one of the generalizations neural networks give us! (yes, this is very relevant)</p>
-<p><strong>NOTE 2:</strong> of course, in this very simple one-variable case we could inspect the data to find good transformations of <img src="https://latex.codecogs.com/png.latex?x"> so that the logistic fit would be as good as a neural network’s, but if we added many other variables things would get complicated!</p>
-<p>In neural network notation, the formulas above look like this:</p>
-<p><strong>Response <code>y_1</code></strong></p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/y1.webp" class="img-fluid figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p><strong>Response <code>y_2</code></strong></p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/y2.webp" class="img-fluid figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>What was a <strong>link function</strong> in GLM became an <strong>activation function</strong> in neural networks (at the end I talk more about vocabulary that changed).</p>
-</section>
-<section id="a-look-at-the-data" class="level3">
-<h3 class="anchored" data-anchor-id="a-look-at-the-data">A look at the data</h3>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># skimr::skim(df) %&gt;% skim_print %&gt;% with(numeric)  %&gt;% mutate_if(is.numeric, round, 2) %&gt;% DT::datatable()</span></span>
-<span id="cb3-2"></span>
-<span id="cb3-3">df <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gather</span>(y_id, y_val, y_1, y_2) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x_cat =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cut_number</span>(x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">n =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">70</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">group_by</span>(x_cat, y_id) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">p =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(y_val),</span>
-<span id="cb3-8">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">n =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n</span>()) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">logit_p =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logit</span>(p)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gather</span>(transformacao, p, p, logit_p) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">transformacao =</span> transformacao <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> fct_inorder <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fct_recode</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"logit(p)"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"logit_p"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> x_cat, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> p, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> y_id)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-14">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">20</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">axis.text.x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_text</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">angle =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">90</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">hjust =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">vjust =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span>forcats<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fct_inorder</span>(transformacao), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">nrow =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">scales =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"free_y"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-17">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"resposta"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-18">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">axis.text.x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>(),<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid.major.x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>(), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid.minor.y =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>())</span>
-<span id="cb3-19"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## `summarise()` has grouped output by 'x_cat'. You can override using the</span></span>
-<span id="cb3-20"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## `.groups` argument.</span></span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="1152"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The plot on the right shows that <code>x</code> is proportional to the logit of the probabilities of <code>y_1</code> (in red), as it should be since we built it that way. With <code>y_2</code> (in blue), it still looks like a sigmoid even after the transformation.</p>
-</section>
-<section id="fitting-the-models" class="level3">
-<h3 class="anchored" data-anchor-id="fitting-the-models">Fitting the models</h3>
-<section id="logistic-regression-for-y_1-with-glm" class="level4">
-<h4 class="anchored" data-anchor-id="logistic-regression-for-y_1-with-glm">Logistic regression for <img src="https://latex.codecogs.com/png.latex?Y_1"> (with <code>glm</code>)</h4>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># glm model 1 -------------------------------------------------------</span></span>
-<span id="cb4-2">modelo_glm_1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glm</span>(y_1 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> df, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">family =</span> binomial)</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># coefficients</span></span>
-<span id="cb5-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">coef</span>(modelo_glm_1)</span>
-<span id="cb5-3"></span>
-<span id="cb5-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># (Intercept)           x</span></span>
-<span id="cb5-5"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#   -1.018434    2.011647</span></span>
-<span id="cb5-6"></span>
-<span id="cb5-7"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># accuracy</span></span>
-<span id="cb5-8">conf_matrix_glm_1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">table</span>(modelo_glm_1<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fitted.values <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>, df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y_1)</span>
-<span id="cb5-9"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">diag</span>(conf_matrix_glm_1))<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(conf_matrix_glm_1)</span>
-<span id="cb5-10"></span>
-<span id="cb5-11"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] 0.85061</span></span></code></pre></div></div>
-</div>
-<p>The estimates came out very close to the true values <img src="https://latex.codecogs.com/png.latex?%5Cbeta_0%20=%20-1"> and <img src="https://latex.codecogs.com/png.latex?%5Cbeta_1%20=%202">.</p>
-<p>The accuracy was <strong>85%</strong>.</p>
-</section>
-<section id="deep-learning-for-y_1-with-keras" class="level4">
-<h4 class="anchored" data-anchor-id="deep-learning-for-y_1-with-keras">Deep Learning for <img src="https://latex.codecogs.com/png.latex?Y_1"> (with <code>keras</code>)</h4>
-<p>Let’s build our hypothesis for <img src="https://latex.codecogs.com/png.latex?E%5BY_1%7Cx%5D">.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># keras model 1 --------------------------------------------------------</span></span>
-<span id="cb6-2"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># input: 1 variable: x.</span></span>
-<span id="cb6-3">input_keras_1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_input</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"modelo_keras_1"</span>)</span>
-<span id="cb6-4"></span>
-<span id="cb6-5"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># output: there are no hidden layers, only the logit link function directly.</span></span>
-<span id="cb6-6">output_keras_1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> input_keras_1 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_dense</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">units =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"camada_unica"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_activation</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"sigmoid"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">input_shape =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"link_logistic"</span>) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># sigmoid in tensorflow is the logistic</span></span>
-<span id="cb6-9"></span>
-<span id="cb6-10"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># keras_model is what builds our hypothesis f(x) (from E[y] = f(x))</span></span>
-<span id="cb6-11">modelo_keras_1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">keras_model</span>(input_keras_1, output_keras_1)</span>
-<span id="cb6-12"></span>
-<span id="cb6-13"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#</span></span>
-<span id="cb6-14"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summary</span>(modelo_keras_1)</span></code></pre></div></div>
-</div>
-<pre><code>Model
-_____________________________________________________________
-Layer (type)                     Output Shape    Param #
-=============================================================
-modelo_keras_1 (InputLayer)      (None, 1)       0
-_____________________________________________________________
-camada_unica (Dense)             (None, 1)       2
-_____________________________________________________________
-link_logistic (Activation)       (None, 1)       0
-=============================================================
-Total params: 2
-Trainable params: 2
-Non-trainable params: 0
-_____________________________________________________________</code></pre>
-<p>The hypothesis we built has 2 parameters. Looks right! <img src="https://latex.codecogs.com/png.latex?%5Cbeta_0"> and <img src="https://latex.codecogs.com/png.latex?%5Cbeta_1">.</p>
-<p><strong>Now it’s the loss function’s turn.</strong></p>
-<p>Since our goal is to build a logistic regression, we’ll choose the <a href="http://deeplearning.net/software/theano/library/tensor/nnet/nnet.html#theano.tensor.nnet.nnet.binary_crossentropy">binary_crossentropy</a> loss function, which is a synonym for the logistic <a href="https://en.wikipedia.org/wiki/Deviance_(statistics)">deviance</a>, the more common term in the statistics world.</p>
-<p>The <code>'accuracy'</code> metric doesn’t go into the loss function optimizer; we use it to compare the models we create. Here we’ll compare against the <code>glm</code> model fitted above (but, for example, with rare events <code>'accuracy'</code> won’t be very informative, so we could use <code>'auc'</code>, <code>'gini'</code>, etc.).</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">modelo_keras_1 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">compile</span>(</span>
-<span id="cb8-2">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">loss =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'binary_crossentropy'</span>,</span>
-<span id="cb8-3">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">optimizer =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">optimizer_sgd</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lr =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.4</span>),</span>
-<span id="cb8-4">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">metrics =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'accuracy'</span>)</span>
-<span id="cb8-5">)</span>
-<span id="cb8-6"></span>
-<span id="cb8-7">modelo_keras_1_fit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> modelo_keras_1 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(</span>
-<span id="cb8-8">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>x,</span>
-<span id="cb8-9">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y_1,</span>
-<span id="cb8-10">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">epochs =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">20</span>,</span>
-<span id="cb8-11">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">batch_size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1000</span>,</span>
-<span id="cb8-12">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">verbose =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span></span>
-<span id="cb8-13">)</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># coefficients</span></span>
-<span id="cb9-2">modelo_keras_1 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">get_layer</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"camada_unica"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> get_weights</span>
-<span id="cb9-3"></span>
-<span id="cb9-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [[1]]</span></span>
-<span id="cb9-5"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#          [,1]</span></span>
-<span id="cb9-6"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1,] 2.000054</span></span>
-<span id="cb9-7"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#</span></span>
-<span id="cb9-8"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [[2]]</span></span>
-<span id="cb9-9"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] -1.015561</span></span>
-<span id="cb9-10"></span>
-<span id="cb9-11"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># accuracy</span></span>
-<span id="cb9-12">loss_and_metrics_1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> modelo_keras_1 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">evaluate</span>(df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>x, df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y_1, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">batch =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100000</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">verbose =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span>
-<span id="cb9-13">loss_and_metrics_1[[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>]]</span>
-<span id="cb9-14"></span>
-<span id="cb9-15"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] 0.85053</span></span></code></pre></div></div>
-</div>
-<p>Identical results! It had to be so, because we built the same hypothesis and the same loss function as <code>glm</code>.</p>
-</section>
-<section id="logistic-regression-for-y_2-with-glm" class="level4">
-<h4 class="anchored" data-anchor-id="logistic-regression-for-y_2-with-glm">Logistic regression for <img src="https://latex.codecogs.com/png.latex?Y_2"> (with <code>glm</code>)</h4>
-<p>To model <img src="https://latex.codecogs.com/png.latex?Y_2"> we’ll step onto ground that linear models don’t tread. First I try to fit a curve using <code>x</code> and the transformation <code>tanh(x)</code>. Let’s suppose I chose this predictor after a thorough and lengthy inspection of the data (I tried to simulate roughly what I would do in a modeling task where I’d have to build the features by hand).</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># glm model 2 -------------------------------------------------------</span></span>
-<span id="cb10-2">modelo_glm_2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glm</span>(y_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> x <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tanh</span>(x), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> df, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">family =</span> binomial)</span>
-<span id="cb10-3"></span>
-<span id="cb10-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># coefficients</span></span>
-<span id="cb10-5"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">coef</span>(modelo_glm_2)</span>
-<span id="cb10-6"></span>
-<span id="cb10-7"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># (Intercept)           x     tanh(x)</span></span>
-<span id="cb10-8"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#  -1.6698641   0.3043212   2.0936353</span></span>
-<span id="cb10-9"></span>
-<span id="cb10-10"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># accuracy</span></span>
-<span id="cb10-11">conf_matrix_glm_2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">table</span>(modelo_glm_2<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fitted.values <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>, df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y_2)</span>
-<span id="cb10-12"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">diag</span>(conf_matrix_glm_2))<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(conf_matrix_glm_2)</span>
-<span id="cb10-13"></span>
-<span id="cb10-14"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] 0.82204</span></span></code></pre></div></div>
-</div>
-<p>82% accuracy, not bad. But the hypothesis and parameters were different from the true data generator. Let’s use neural networks to solve the non-linearity problem.</p>
-</section>
-<section id="deep-learning-for-y_2-with-keras" class="level4">
-<h4 class="anchored" data-anchor-id="deep-learning-for-y_2-with-keras">Deep Learning for <img src="https://latex.codecogs.com/png.latex?Y_2"> (with <code>keras</code>)</h4>
-<p>Hypothesis for <img src="https://latex.codecogs.com/png.latex?E%5BY_2%7Cx%5D">.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># keras model 2 --------------------------------------------------------</span></span>
-<span id="cb11-2">input_keras_2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_input</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"modelo_keras_2"</span>)</span>
-<span id="cb11-3"></span>
-<span id="cb11-4">output_keras_2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> input_keras_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb11-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_dense</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">units =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"camada_um"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb11-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_activation</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tanh"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">input_shape =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tanh_de_dentro"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb11-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_dense</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">units =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">input_shape =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"camada_dois"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb11-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">layer_activation</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"sigmoid"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">input_shape =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"link_logistic"</span>)</span>
-<span id="cb11-9"></span>
-<span id="cb11-10">modelo_keras_2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">keras_model</span>(input_keras_2, output_keras_2)</span>
-<span id="cb11-11"></span>
-<span id="cb11-12"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summary</span>(modelo_keras_2)</span></code></pre></div></div>
-</div>
-<pre><code>Model
-_____________________________________________________________
-Layer (type)                Output Shape           Param #
-=============================================================
-modelo_keras_2 (InputLayer) (None, 1)              0
-_____________________________________________________________
-camada_um (Dense)           (None, 1)              2
-_____________________________________________________________
-tanh_de_dentro (Activation) (None, 1)              0
-_____________________________________________________________
-camada_dois (Dense)         (None, 1)              2
-_____________________________________________________________
-link_logistic (Activation)  (None, 1)              0
-=============================================================
-Total params: 4.0
-Trainable params: 4.0
-Non-trainable params: 0.0
-_____________________________________________________________
-</code></pre>
-<p>Four ‘trainable’ parameters, that’s it! Two parameters inside the <code>tanh</code> and the two parameters outside. We need keras to give us back -1, 2, -1 and 2, the way we generated the data.</p>
-<p><strong>Cost function</strong></p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1">modelo_keras_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">compile</span>(</span>
-<span id="cb13-2">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">loss =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'binary_crossentropy'</span>,</span>
-<span id="cb13-3">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">optimizer =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">optimizer_sgd</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lr =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>),</span>
-<span id="cb13-4">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">metrics =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'accuracy'</span>)</span>
-<span id="cb13-5">)</span>
-<span id="cb13-6"></span>
-<span id="cb13-7">modelo_keras_2_fit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> modelo_keras_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(</span>
-<span id="cb13-8">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>x,</span>
-<span id="cb13-9">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y_2,</span>
-<span id="cb13-10">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">epochs =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">20</span>,</span>
-<span id="cb13-11">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">batch_size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>,</span>
-<span id="cb13-12">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">verbose =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span></span>
-<span id="cb13-13">)</span>
-<span id="cb13-14"></span>
-<span id="cb13-15"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># coefficients</span></span>
-<span id="cb13-16">modelo_keras_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">get_layer</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"camada_um"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> get_weights</span>
-<span id="cb13-17"></span>
-<span id="cb13-18"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [[1]]</span></span>
-<span id="cb13-19"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#          [,1]</span></span>
-<span id="cb13-20"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1,] 2.012015</span></span>
-<span id="cb13-21"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#</span></span>
-<span id="cb13-22"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [[2]]</span></span>
-<span id="cb13-23"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] -1.058052</span></span>
-<span id="cb13-24"></span>
-<span id="cb13-25">modelo_keras_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">get_layer</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"camada_dois"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> get_weights</span>
-<span id="cb13-26"></span>
-<span id="cb13-27"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [[1]]</span></span>
-<span id="cb13-28"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#          [,1]</span></span>
-<span id="cb13-29"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1,] 1.981977</span></span>
-<span id="cb13-30"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">#</span></span>
-<span id="cb13-31"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [[2]]</span></span>
-<span id="cb13-32"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] -1.006567</span></span>
-<span id="cb13-33"></span>
-<span id="cb13-34"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># accuracy</span></span>
-<span id="cb13-35">loss_and_metrics_2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> modelo_keras_2 <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">evaluate</span>(df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>x, df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y_2, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">batch_size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100000</span>)</span>
-<span id="cb13-36">loss_and_metrics_2[[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>]]</span>
-<span id="cb13-37"></span>
-<span id="cb13-38"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] 0.82221</span></span></code></pre></div></div>
-</div>
-<p><strong>82%</strong> accuracy as well, but now the parameters are very close to the ones that generated the data! We just saw a set of parameters being found even with a non-linear relationship between them and the mean.</p>
-<p>The accuracy of the two models ended up about the same, but the plot of the hypotheses found (below) shows that the <code>glm</code> curve is worse than the <code>keras</code> curve.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1">df <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(x, y_2) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x_cat =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cut_number</span>(x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">n =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">50</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">group_by</span>(x_cat) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">p =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(y_2),</span>
-<span id="cb14-6">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(x),</span>
-<span id="cb14-7">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">keras =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logistic</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.006567</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.981977</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tanh</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.058052</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2.012015</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> x)),</span>
-<span id="cb14-8">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">glm =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logistic</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.6698641</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.3043212</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>x <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2.0936353</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tanh</span>(x)),</span>
-<span id="cb14-9">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">n =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n</span>()) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">logit_p =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">logit</span>(p)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gather</span>(Modelo, estimativa, keras, glm) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> x_cat, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> p)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-14">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_line</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> x_cat, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> estimativa, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> Modelo, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">group =</span> Modelo)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">axis.text.x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_text</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">angle =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">90</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">hjust =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">vjust =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-17">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"resposta"</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/index_files/figure-html/unnamed-chunk-15-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-</section>
-<section id="bonus-pca-with-an-autoencoder" class="level4">
-<h4 class="anchored" data-anchor-id="bonus-pca-with-an-autoencoder">(Bonus) PCA with an autoencoder</h4>
-<p>In practice, PCA and autoencoders are used to reduce the dimensionality of the data. PCA is a particular case of an autoencoder with only one layer and linear activation functions. The post <a href="http://curso-r.com/blog/2017/06/26/2017-06-26-construindo-autoencoders/">Construindo Autoencoders</a> (in Portuguese) shows how to build one and I recommend reading it.</p>
-<p>Summary: the autoencoder is an amazing technique that generalizes PCA.</p>
-</section>
-</section>
-</section>
-<section id="discussion" class="level2">
-<h2 class="anchored" data-anchor-id="discussion">Discussion</h2>
-<p>In my opinion, what happened is that a lot of old, well-established stuff had its name changed and was presented as new, and this ended up overshadowing the truly relevant contributions of research around neural networks and deep learning.</p>
-<p>You can see that Deep Learning has generalized quite a lot, so I declare this post a success if what’s written above sparked curiosity to learn more about deep learning and add it to the work that was already being done. It’s more worthwhile to bring all statistics and machine learning practitioners together in this novelty than to divide ourselves.</p>
-<p>I believe that, more than ever, theoretical foundations and interpretation will have their value boosted by the spread of deep learning. With the myth that deep learning is a panacea, and with how easy it has made building a predictive model, there’s a risk of being buried by black boxes made by people who neglect important aspects like interpretability, causality and generalization. Maybe bayesianism will emerge (once again) as the solution to qualitative problems in an increasingly obscure world, shedding light on the excesses of complex models and the benefits of simple ones.</p>
-<p>Speaking of bayesianism (and inference in general), the results already obtained for linear models still apply to deep learning. And we also have the advantage that all the other tools used in deep learning that don’t affect the linearity of the parameters can be used, like convolutional, recurrent, max pooling, drop out, autoencoder and so many others.</p>
-<p>To wrap up, in practice I suggest applying deep learning with Keras, an amazing package that uses tensorflow or theano behind the scenes. I believe you’ll see many posts about it here! (feel free to pester Dan Falbel, one of the partners of <a href="http://curso-r.com">curso-r.com</a>, who is involved in developing this R package =]).</p>
-</section>
-<section id="fun-facts" class="level2">
-<h2 class="anchored" data-anchor-id="fun-facts">Fun facts</h2>
-<section id="n-th-smallest-deep-learning" class="level3">
-<h3 class="anchored" data-anchor-id="n-th-smallest-deep-learning">N-th smallest deep learning</h3>
-<p>Above we saw the smallest and the second smallest Deep Learnings (which have nothing deep about them =P). But we can go as deep as we want! The neural network representation comes out easily:</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/dl_inf.webp" class="img-fluid figure-img"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The mathematical representation, on the other hand, gets weird:</p>
-<p><img src="https://latex.codecogs.com/png.latex?E%5BY%7Cx%5D%20=%20%5Cfrac%7B1%7D%7B1%20+%20%5Cexp%7B%5Cleft(%5Cbeta_%7Bp-1%7D%20+%20%5Cbeta_p%5Cfrac%7B1%7D%7B%5Cfrac%7B%5Cvdots%7D%7B1%20+%20%5Cexp%7B%5Cleft(%5Cbeta_%7B6%7D%20+%20%5Cbeta_%7B7%7D%5Cfrac%7B1%7D%7B1%20+%20%5Cexp%7B%5Cleft(%5Cbeta_4%20+%20%5Cbeta_5%5Cfrac%7B1%7D%7B1%20+%20%5Cexp%7B%5Cleft(%5Cbeta_2%20+%20%5Cbeta_3%5Cfrac%7B1%7D%7B1%20+%20%5Cexp%7B%5Cleft(%5Cbeta_0%20+%20%5Cbeta_1x%5Cright)%7D%7D%5Cright)%7D%7D%5Cright)%7D%7D%5Cright)%7D%7D%7D%5Cright)%7D%7D"></p>
-</section>
-<section id="vocabulary" class="level3">
-<h3 class="anchored" data-anchor-id="vocabulary">Vocabulary</h3>
-<p>Deep learning jargon and terms were inherited from a context different from the predictive modeling studied in statistics, and so countless synonyms came up. Some of them are:</p>
-<ul>
-<li>activation function = link function</li>
-<li>Softmax = multinomial likelihood</li>
-<li>sigmoid = S-shaped function (in tensorflow the default is the logistic)</li>
-<li>weights = parameters/betas/coefficients</li>
-<li>binary crossentropy = deviance of the binomial distribution (logistic regression)</li>
-</ul>
-<p>That’s it, we have to stay curious, ask questions and talk to each other. Cheers!</p>
-
-
-</section>
-</section>
-
- ]]></description>
-  <category>concepts</category>
-  <category>deep learning</category>
-  <category>neural networks</category>
-  <category>logistic regression</category>
-  <category>keras</category>
-  <category>glm</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/</guid>
-  <pubDate>Sat, 29 Jul 2017 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/what_if_i_told_you.webp" medium="image" type="image/webp"/>
 </item>
 </channel>
 </rss>

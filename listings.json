@@ -1,7 +1,10 @@
 [
   {
-    "listing": "/blog.html",
+    "listing": "/index.html",
     "items": [
+      "/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
+      "/posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
+      "/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html",
       "/posts/2026-12-01-pdp-ice-plots/index.html",
       "/posts/2026-11-22-targetsboard-v0-1-0/index.html",
       "/posts/2026-11-21-targetfy/index.html",
@@ -29,8 +32,11 @@
     ]
   },
   {
-    "listing": "/index.html",
+    "listing": "/blog.html",
     "items": [
+      "/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
+      "/posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
+      "/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html",
       "/posts/2026-12-01-pdp-ice-plots/index.html",
       "/posts/2026-11-22-targetsboard-v0-1-0/index.html",
       "/posts/2026-11-21-targetfy/index.html",

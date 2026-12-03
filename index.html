@@ -51,8 +51,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b78bc898bbbbb594d628fcbdab6526fe.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-9d7aa4563aaaf0bb9fab03674ca2c31a.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-d392ff47b73beba6b79ab57e81b05f53.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-a9203cf1a9b65ddf4860c711868a1561.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-7f5ca4b8c8bf0e750b1e7702dc6efa5d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -91,7 +91,8 @@ ul.task-list li input[type="checkbox"] {
 
     const options = {
       valueNames: ['listing-date','listing-title','listing-author','listing-image','listing-description',{ data: ['index'] },{ data: ['categories'] },{ data: ['listing-date-sort'] },{ data: ['listing-file-modified-sort'] }],
-      
+      page: 25,
+    pagination: { item: "<li class='page-item'><a class='page page-link' href='#'></a></li>" },
       searchColumns: ["listing-date","listing-title","listing-author","listing-image","listing-description"],
     };
 
@@ -139,13 +140,13 @@ window.Quarto = {
 
 <meta property="og:title" content="Data Scientist">
 <meta property="og:description" content="Athos Damiani, data scientist: statistics and machine learning, with data engineering experience. Blog posts on R, Python, modeling and data tools.">
-<meta property="og:image" content="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/thumbnail.png">
+<meta property="og:image" content="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/thumbnail.png">
 <meta property="og:site_name" content="Athos Damiani">
 <meta property="og:image:height" content="900">
 <meta property="og:image:width" content="1600">
 <meta name="twitter:title" content="Data Scientist">
 <meta name="twitter:description" content="Athos Damiani, data scientist: statistics and machine learning, with data engineering experience. Blog posts on R, Python, modeling and data tools.">
-<meta name="twitter:image" content="https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/thumbnail.png">
+<meta name="twitter:image" content="https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/thumbnail.png">
 <meta name="twitter:card" content="summary_large_image">
 </head>
 
@@ -519,26 +520,26 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="latest-posts">Latest posts</h2>
 <div id="listing-latest" class="quarto-listing quarto-listing-container-default">
 <div class="list quarto-listing-default">
-<div class="quarto-post image-right" data-index="0" data-categories="bWFjaGluZSUyMGxlYXJuaW5nJTJDaW50ZXJwcmV0YWJpbGl0eSUyQ3hnYm9vc3QlMkN0aWR5bW9kZWxzJTJDcg==" data-listing-date-sort="1796083200000" data-listing-file-modified-sort="1796133131752" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="7" data-listing-word-count-sort="1397">
-<div class="thumbnail"><a href="./posts/2026-12-01-pdp-ice-plots/index.html" class="no-external-icon">
+<div class="quarto-post image-right" data-index="0" data-categories="bWFjaGluZSUyMGxlYXJuaW5nJTJDeGdib29zdCUyQ2NvbmNlcHRzJTJDciUyQ2FuaW1hdGlvbg==" data-listing-date-sort="1796256000000" data-listing-file-modified-sort="1796303313049" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="4" data-listing-word-count-sort="788">
+<div class="thumbnail"><a href="./posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html" class="no-external-icon">
 
-<img loading="lazy" src="./posts/2026-12-01-pdp-ice-plots/thumbnail.png" class="thumbnail-image">
+<img loading="lazy" src="./posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/thumbnail.png" class="thumbnail-image">
 
 </a></div>
 <div class="body">
 <h3 class="no-anchor listing-title">
-<a href="./posts/2026-12-01-pdp-ice-plots/index.html" class="no-external-icon">PDP and ICE plots: how does the model use a feature?</a>
+<a href="./posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html" class="no-external-icon">XGBoost by hand, part 1: a sum of small trees</a>
 </h3>
 <div class="listing-description">
-<a href="./posts/2026-12-01-pdp-ice-plots/index.html" class="no-external-icon">
-<p>SHAP ranks the features. Partial dependence (PDP) and ICE plots show how the predictions move when one feature changes, and ICE curves can reveal interactions.</p>
+<a href="./posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html" class="no-external-icon">
+<p>XGBoost on four data points, one round at a time: start from 0.5, fit a tree to the residuals, shrink it, add it. Animated, and checked against the real xgboost.</p>
 </a>
 </div>
 </div>
 <div class="metadata">
-<a href="./posts/2026-12-01-pdp-ice-plots/index.html" class="no-external-icon">
+<a href="./posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html" class="no-external-icon">
 <div class="listing-date">
-Dec 1, 2026
+Dec 3, 2026
 </div>
 <div class="listing-author">
 Athos Damiani
@@ -546,26 +547,26 @@ Athos Damiani
 </a>
 </div>
 </div>
-<div class="quarto-post image-right" data-index="1" data-categories="ciUyQ3RhcmdldHMlMkNyZXByb2R1Y2liaWxpdHklMkNtbG9wcyUyQ3BhY2thZ2Vz" data-listing-date-sort="1795305600000" data-listing-file-modified-sort="1796133131750" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="4" data-listing-word-count-sort="689">
-<div class="thumbnail"><a href="./posts/2026-11-22-targetsboard-v0-1-0/index.html" class="no-external-icon">
+<div class="quarto-post image-right" data-index="1" data-categories="bWFjaGluZSUyMGxlYXJuaW5nJTJDeGdib29zdCUyQ2NvbmNlcHRzJTJDciUyQ2FuaW1hdGlvbg==" data-listing-date-sort="1796256000000" data-listing-file-modified-sort="1796303313052" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="4" data-listing-word-count-sort="768">
+<div class="thumbnail"><a href="./posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html" class="no-external-icon">
 
-<img loading="lazy" src="./posts/2026-11-22-targetsboard-v0-1-0/thumbnail.png" class="thumbnail-image">
+<img loading="lazy" src="./posts/2026-12-03-xgboost-by-hand-2-one-tree/thumbnail.png" class="thumbnail-image">
 
 </a></div>
 <div class="body">
 <h3 class="no-anchor listing-title">
-<a href="./posts/2026-11-22-targetsboard-v0-1-0/index.html" class="no-external-icon">targetsboard 0.1.0: a live view of your {targets} pipeline</a>
+<a href="./posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html" class="no-external-icon">XGBoost by hand, part 2: how one tree is grown and pruned</a>
 </h3>
 <div class="listing-description">
-<a href="./posts/2026-11-22-targetsboard-v0-1-0/index.html" class="no-external-icon">
-<p>An introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.</p>
+<a href="./posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html" class="no-external-icon">
+<p>Similarity scores, gain, the greedy split search, pruning with gamma and shrinking with lambda, animated on four data points and checked against xgboost.</p>
 </a>
 </div>
 </div>
 <div class="metadata">
-<a href="./posts/2026-11-22-targetsboard-v0-1-0/index.html" class="no-external-icon">
+<a href="./posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html" class="no-external-icon">
 <div class="listing-date">
-Nov 22, 2026
+Dec 3, 2026
 </div>
 <div class="listing-author">
 Athos Damiani
@@ -573,26 +574,26 @@ Athos Damiani
 </a>
 </div>
 </div>
-<div class="quarto-post image-right" data-index="2" data-categories="ciUyQ3RhcmdldHMlMkNjbGF1ZGUlMjBjb2RlJTJDYWk=" data-listing-date-sort="1795219200000" data-listing-file-modified-sort="1796133131750" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="4" data-listing-word-count-sort="697">
-<div class="thumbnail"><a href="./posts/2026-11-21-targetfy/index.html" class="no-external-icon">
+<div class="quarto-post image-right" data-index="2" data-categories="bWFjaGluZSUyMGxlYXJuaW5nJTJDeGdib29zdCUyQ2NvbmNlcHRzJTJDciUyQ2FuaW1hdGlvbg==" data-listing-date-sort="1796256000000" data-listing-file-modified-sort="1796303313055" data-listing-date-modified-sort="NaN" data-listing-reading-time-sort="6" data-listing-word-count-sort="1112">
+<div class="thumbnail"><a href="./posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html" class="no-external-icon">
 
-<img loading="lazy" src="./posts/2026-11-21-targetfy/targetfy.png" class="thumbnail-image">
+<img loading="lazy" src="./posts/2026-12-03-xgboost-by-hand-3-math-and-classification/thumbnail.png" class="thumbnail-image">
 
 </a></div>
 <div class="body">
 <h3 class="no-anchor listing-title">
-<a href="./posts/2026-11-21-targetfy/index.html" class="no-external-icon">targetfy: turn your R scripts into a {targets} pipeline</a>
+<a href="./posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html" class="no-external-icon">XGBoost by hand, part 3: gradients, hessians and classification</a>
 </h3>
 <div class="listing-description">
-<a href="./posts/2026-11-21-targetfy/index.html" class="no-external-icon">
-<p>A Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.</p>
+<a href="./posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html" class="no-external-icon">
+<p>Where the similarity and leaf formulas come from (a second-order Taylor expansion), the same algorithm on a 0/1 target, a min_child_weight trap, and the remaining hyperparameters.</p>
 </a>
 </div>
 </div>
 <div class="metadata">
-<a href="./posts/2026-11-21-targetfy/index.html" class="no-external-icon">
+<a href="./posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html" class="no-external-icon">
 <div class="listing-date">
-Nov 21, 2026
+Dec 3, 2026
 </div>
 <div class="listing-author">
 Athos Damiani

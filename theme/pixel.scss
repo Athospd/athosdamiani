@@ -634,38 +634,13 @@ $pt-icons: (
   p:first-child { font-family: $pt-mono; font-size: .9rem; }
 }
 
-// ---------------------------------------------------------------- hero: "AI-friendly human" stamp
-// A joke certification stamp beside the name: pixel robot + two lines, drawn in the accent colour
-// so it follows the light/dark theme. Tilted like a rubber stamp; straightens on hover.
-$pt-robot: "M7 0h2v2h-2zM2 3h12v9h-12zM4 5h3v3h-3zM9 5h3v3h-3zM5 9h6v1h-6zM0 6h2v3h-2zM14 6h2v3h-2zM5 12h6v1h-6zM3 13h10v3h-10z";
+// ---------------------------------------------------------------- hero: name row
 .hero-head {
   display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.4rem;
   margin: 0 0 .35rem;
   h1 { margin: 0; }
   > p { margin: 0; }
 }
-.ai-badge {
-  display: inline-grid; grid-template-columns: auto auto; align-items: center;
-  column-gap: .35rem;
-  padding: .2rem .4rem .2rem .3rem;
-  color: $pt-muted; background: $pt-bg;
-  box-shadow: px-ring($pt-border, 1px);
-  transform: rotate(-4deg);
-  opacity: .85;
-  transition: transform .12s steps(3), opacity .12s steps(3), color .12s steps(3);
-  cursor: default; user-select: none;
-  &::before {
-    content: ""; grid-row: 1 / span 2;
-    width: 14px; height: 14px; background: $pt-accent;
-    -webkit-mask: px-icon($pt-robot) center / contain no-repeat;
-    mask: px-icon($pt-robot) center / contain no-repeat;
-  }
-  .l1 { font-family: $pt-mono; font-size: .62rem; font-weight: 600; line-height: 1.1; }
-  .l2 { font-family: $pt-pixel; font-size: .5rem; line-height: 1.2; letter-spacing: .06em;
-    &::after { content: " ✓"; font-family: $pt-mono; font-weight: 700; color: $pt-accent; } }
-  &:hover { transform: rotate(0deg); opacity: 1; color: $pt-text; }
-}
-@media (prefers-reduced-motion: reduce) { .ai-badge { transition: none; } }
 
 // resume: download button (no trailing arrow: it downloads, it doesn't navigate)
 .btn-download::after { content: none !important; }

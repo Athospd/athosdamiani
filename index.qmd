@@ -19,8 +19,6 @@ listing:
 
 ::: {.hero-head}
 # Athos Damiani
-
-[[AI-friendly]{.l1} [human]{.l2}]{.ai-badge role="img" aria-label="Certified AI-friendly human" title="Certified AI-friendly human"}
 :::
 
 [Data Scientist · Statistics · ML · Data Engineering]{.role}

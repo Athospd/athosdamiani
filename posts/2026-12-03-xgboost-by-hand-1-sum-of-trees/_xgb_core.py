@@ -211,3 +211,60 @@ if __name__ == "__main__":
     assert close([s["gain"] for s in splits(tc[1])], [0.7317489, 1.4634978])
     assert close([s["t"] for s in splits(tc[0])], [14, 5])
     print("all checks match xgboost")
+
+
+# ---------- blog-themed thumbnails (dark, pixel panel) ----------
+
+DARK = dict(bg="#0b0d10", panel="#12161b", bar="#10141a", head="#eef1f4", muted="#7c8692",
+            mint="#6ee7a0", amber="#f2b84b", pink="#ff7eb6", sky="#6cc4ff", lilac="#b69cff")
+
+
+def dark_axes(ax):
+    ax.set_facecolor(DARK["panel"])
+    for s in ("left", "bottom"):
+        ax.spines[s].set_color("#3a424d")
+    ax.tick_params(colors=DARK["muted"], labelsize=15)
+    ax.xaxis.label.set_color(DARK["muted"]); ax.yaxis.label.set_color(DARK["muted"])
+
+
+def pixel_thumb(folder, part, subtitle, accent, label, plot_png):
+    """Writes <folder>/_thumb.html: the blog's dark pixel style around a plot. Screenshot it with
+    chrome --headless=new --hide-scrollbars --window-size=1600,900 --virtual-time-budget=6000
+           --screenshot=thumbnail.png _thumb.html"""
+    import base64, html, pathlib
+    W, H, D = 1600, 900, DARK
+    out = []
+    rect = lambda x, y, w, h, c, extra="": out.append(
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{c}" {extra}/>')
+    text = lambda x, y, s, cls, fill, anchor="start": out.append(
+        f'<text x="{x}" y="{y}" class="{cls}" fill="{fill}" text-anchor="{anchor}">{html.escape(s)}</text>')
+    rect(0, 0, W, H, D["bg"])
+    out.append('<pattern id="d" width="24" height="24" patternUnits="userSpaceOnUse">'
+               '<rect width="2" height="2" fill="rgba(255,255,255,.05)"/></pattern>')
+    rect(0, 0, W, H, "url(#d)")
+    text(100, 128, "XGBOOST BY HAND", "title", D["head"])
+    text(100, 186, subtitle, "sub", D["muted"])
+    # part badge, top right
+    for i in range(3):
+        c = accent if i < part else "#2a313a"
+        rect(1320 + i * 64, 92, 48, 48, c)
+    text(1320 + 3 * 64 - 16, 186, f"part {part}/3", "sub", accent, "end")
+    PX, PY, PW, PH = 100, 240, 1400, 600
+    rect(PX + 12, PY + 12, PW, PH, "#000", 'opacity=".55"')
+    rect(PX - 4, PY - 4, PW + 8, PH + 8, accent)
+    rect(PX, PY, PW, PH, D["panel"])
+    rect(PX, PY, PW, 50, D["bar"])
+    for i, c in enumerate([D["pink"], D["amber"], D["mint"]]):
+        rect(PX + 20 + i * 24, PY + 19, 12, 12, c)
+    text(PX + 104, PY + 33, label, "lbl", D["muted"])
+    img = base64.b64encode(pathlib.Path(folder, plot_png).read_bytes()).decode()
+    out.append(f'<image x="{PX + 20}" y="{PY + 60}" width="{PW - 40}" height="{PH - 75}" '
+               f'href="data:image/png;base64,{img}"/>')
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
+           f'shape-rendering="crispEdges">{"".join(out)}</svg>')
+    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Silkscreen&display=block" rel="stylesheet">
+<style>html,body{{margin:0;background:{D['bg']}}} svg{{display:block}}
+.title{{font:72px Silkscreen,monospace}} .sub{{font:500 32px 'IBM Plex Mono',monospace}}
+.lbl{{font:600 20px 'IBM Plex Mono',monospace}}</style></head><body>{svg}</body></html>"""
+    pathlib.Path(folder, "_thumb.html").write_text(page, encoding="utf-8")

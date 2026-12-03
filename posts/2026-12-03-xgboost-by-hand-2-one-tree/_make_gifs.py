@@ -1,4 +1,4 @@
-# Builds the images of part 2: split-search.gif, gamma.gif, lambda.gif and thumbnail.png.
+# Builds the images of part 2: split-search.gif, gamma.gif, lambda.gif. thumbnail.png comes from _make_thumb.py.
 # Regenerate with `python _make_gifs.py` from this folder (needs numpy, matplotlib, Pillow).
 # Uses the from-scratch XGBoost in part 1's folder (_xgb_core.py), checked against real xgboost there.
 import sys, pathlib
@@ -197,24 +197,7 @@ def lambda_gif():
     m.save("lambda.gif")
 
 
-def thumbnail():
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(16, 9), gridspec_kw=dict(width_ratios=[1, 1.1]))
-    fig.subplots_adjust(left=0.05, right=0.97, top=0.72, bottom=0.1, wspace=0.12)
-    full = tree()
-    residual_axes(a1); a1.set_title("")
-    a1.plot(XS, predict(full, XS), color=C["tree"], lw=5)
-    a1.tick_params(labelsize=16)
-    draw_tree(a2, full, lambda n: f"dose < {n['t']:g}\ngain {n['gain']:.2f}",
-              lambda n: f"{n['value']:+.2f}", top=0.82, dy=0.34, fs=20)
-    fig.text(0.05, 0.86, "XGBoost by hand", fontsize=54, fontweight="bold")
-    fig.text(0.05, 0.78, "part 2: how one tree is grown and pruned", fontsize=30, color="#4b5563")
-    fig.savefig("thumbnail.png", dpi=100)
-    plt.close(fig)
-    print("thumbnail.png")
-
-
 if __name__ == "__main__":
-    thumbnail()
     split_search_gif()
     gamma_gif()
     lambda_gif()

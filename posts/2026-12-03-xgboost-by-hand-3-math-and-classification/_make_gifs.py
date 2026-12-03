@@ -1,4 +1,4 @@
-# Builds the images of part 3: newton.gif, classification.gif, cover.png, subsample.gif and thumbnail.png.
+# Builds the images of part 3: newton.gif, classification.gif, cover.png, subsample.gif. thumbnail.png comes from _make_thumb.py.
 # Regenerate with `python _make_gifs.py` from this folder (needs numpy, matplotlib, Pillow).
 # Uses the from-scratch XGBoost in part 1's folder (_xgb_core.py), checked against real xgboost there.
 import sys, pathlib
@@ -205,24 +205,7 @@ def subsample_gif():
     m.save("subsample.gif")
 
 
-def thumbnail():
-    trees, _ = boost(DOSE, YC, 30, eta=0.3, base=0.0, obj="clf")
-    fig, ax = plt.subplots(figsize=(16, 9))
-    fig.subplots_adjust(left=0.06, right=0.97, top=0.72, bottom=0.1)
-    for k, a in [(1, 0.3), (2, 0.5), (5, 0.7), (30, 1)]:
-        ax.plot(XS, sigmoid(model_at(XS, trees, k, 0.3, 0)), color=C["pred"], lw=5, alpha=a)
-    ax.scatter(DOSE, YC, s=320, color=C["ink"], zorder=3)
-    ax.set_xticks(DOSE); ax.tick_params(labelsize=18); ax.set_ylim(-0.05, 1.05)
-    ax.set_xlabel("dose", fontsize=20); ax.set_ylabel("probability", fontsize=20)
-    fig.text(0.06, 0.86, "XGBoost by hand", fontsize=54, fontweight="bold")
-    fig.text(0.06, 0.78, "part 3: gradients, hessians and classification", fontsize=30, color="#4b5563")
-    fig.savefig("thumbnail.png", dpi=100)
-    plt.close(fig)
-    print("thumbnail.png")
-
-
 if __name__ == "__main__":
-    thumbnail()
     cover_png()
     newton_gif()
     classification_gif()

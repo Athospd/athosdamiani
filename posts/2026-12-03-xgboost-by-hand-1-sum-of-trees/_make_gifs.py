@@ -1,4 +1,4 @@
-# Builds the images of part 1: boosting.gif, anatomy.png, learning-rate.gif and thumbnail.png.
+# Builds the images of part 1: boosting.gif, anatomy.png, learning-rate.gif. thumbnail.png comes from _make_thumb.py.
 # Regenerate with `python _make_gifs.py` from this folder (needs numpy, matplotlib, Pillow).
 # The model is the from-scratch XGBoost in _xgb_core.py, checked against real xgboost there.
 import numpy as np
@@ -155,27 +155,7 @@ def learning_rate_gif():
     m.save("learning-rate.gif")
 
 
-def thumbnail():
-    fig, ax = plt.subplots(figsize=(16, 9))
-    fig.subplots_adjust(left=0.06, right=0.97, top=0.75, bottom=0.1)
-    ax.axhline(0, color="#d1d5db", lw=1.5)
-    for k, a in [(0, 0.25), (1, 0.45), (2, 0.7), (20, 1)]:
-        xs = XS[XS <= 17]
-        ax.plot(xs, model_at(xs, TREES, k, ETA, BASE), color=C["pred"], lw=5, alpha=a)
-        ax.text(17.3, model_at(np.array([17.0]), TREES, k, ETA, BASE)[0], f"{k} tree" + "s" * (k != 1),
-                color=C["pred"], alpha=max(a, 0.5), fontsize=20, va="center")
-    ax.scatter(DOSE, Y, s=320, color=C["ink"], zorder=3)
-    ax.set_xlim(0, 19.5); ax.set_ylim(-7.5, 6.5); ax.set_xticks(DOSE); ax.tick_params(labelsize=18)
-    ax.set_xlabel("dose", fontsize=20)
-    fig.text(0.06, 0.88, "XGBoost by hand", fontsize=54, fontweight="bold")
-    fig.text(0.06, 0.8, "part 1: a sum of small trees", fontsize=30, color="#4b5563")
-    fig.savefig("thumbnail.png", dpi=100)
-    plt.close(fig)
-    print("thumbnail.png")
-
-
 if __name__ == "__main__":
     anatomy_png()
-    thumbnail()
     boosting_gif()
     learning_rate_gif()

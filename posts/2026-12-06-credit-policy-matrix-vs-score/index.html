@@ -710,7 +710,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 </div>
 </div>
-<p>At three features each cell has about 170 clients, and at five only a handful, too few for a stable default rate. So matrices stop at two features, and anything else the bank knows about the client stays out of the policy. A regression adds one term per feature, and the clients aren’t split up at all.</p>
+<p>At three features each cell has about 170 clients, and at five only a handful, too few for a stable default rate. So matrices stop at two features, and anything else the bank knows about the client stays out of the policy. A regression adds one term per feature, and the clients aren’t split up at all. It also changes how a policy is built. A policy team can’t put every candidate feature in a table and see which ones help, so they try them one or two at a time: rebuild the matrix with a new variable, check whether it separates good and bad clients better, then try the next. A model takes every candidate at once and shows what each one adds.</p>
 <p>That restriction costs more than the low resolution does. Here are the models side by side, on the clients held out of training:</p>
 <div class="cell">
 <details class="code-fold">
@@ -809,67 +809,63 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="matrix-or-score-what-each-one-is-good-at" class="level2">
 <h2 class="anchored" data-anchor-id="matrix-or-score-what-each-one-is-good-at">Matrix or score: what each one is good at</h2>
 <p>The matrix lasts for good reasons, and they’re worth keeping in view:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
-</colgroup>
+<table class="table caption-top">
 <thead>
 <tr class="header">
-<th></th>
-<th>Policy matrix</th>
-<th>Strategic score</th>
+<th data-quarto-table-cell-role="th"></th>
+<th data-quarto-table-cell-role="th">Policy matrix</th>
+<th data-quarto-table-cell-role="th">Strategic score</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td>Reading it</td>
-<td>anyone reads a cell</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">anyone reads a cell</td>
 <td>needs a chart or a formula</td>
 </tr>
 <tr class="even">
 <td>Implementing it</td>
-<td>a lookup table, in any system</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">a lookup table, in any system</td>
 <td>one formula, a line of SQL</td>
 </tr>
 <tr class="odd">
 <td>Adjusting by hand</td>
-<td>change one cell, and the change has an address</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">change one cell, and the change has an address</td>
 <td>change the cutoff, or refit</td>
 </tr>
 <tr class="even">
 <td>Discussing it in committee</td>
-<td>cell by cell</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">cell by cell</td>
 <td>curve by curve</td>
 </tr>
 <tr class="odd">
 <td>Resolution</td>
 <td>25 values; a client at a band edge jumps a whole step</td>
-<td>similar clients get similar scores</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">similar clients get similar scores</td>
 </tr>
 <tr class="even">
 <td>Features</td>
 <td>two, three at most</td>
-<td>as many as the data supports</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">as many as the data supports</td>
 </tr>
 <tr class="odd">
 <td>Parameters</td>
 <td>one per cell, multiplied by each feature</td>
-<td>a few per feature</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">a few per feature</td>
 </tr>
 <tr class="even">
 <td>Monitoring</td>
 <td>volume and default rate of every cell</td>
-<td>one score’s distribution and calibration</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">one score's distribution and calibration</td>
 </tr>
 <tr class="odd">
 <td>Maintenance</td>
 <td>cut points moved by hand</td>
-<td>refit on new data</td>
+<td style="background: rgba(110, 231, 160, 0.22); font-weight: 600">refit on new data</td>
 </tr>
 </tbody>
 </table>
+<p>Green marks the side that does better on each row.</p>
 <p>The matrix’s strengths are about people: it’s easy to read, to explain, to override and to audit. The score’s strengths are about the data: it uses all of it.</p>
 </section>
 <section id="what-this-means-for-the-policy-team" class="level2">

@@ -434,277 +434,102 @@
     "text": "Publications\n\nABJ & CNJ (2015). Time of the processes related to adoption in Brazil (in Portuguese). Report\nABJ (2014). The value of the cause and the value granted by moral damages in Special Civil Courts (in Portuguese)."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html",
+    "title": "A credit policy matrix is a low-resolution model",
     "section": "",
-    "text": "This is the last part of a series based on a slide deck I made, in Portuguese, that computes XGBoost by hand."
+    "text": "Credit policy teams have written policies as matrices for decades. A risk score goes on one axis and a second variable, such as income, goes on the other. Each cell holds an expected value or a decision. The matrix is easy to read and easy to explain, and that’s why it lasts.\nMy point in this post is that a policy matrix is already a machine learning model. It takes features in and returns a prediction, and its numbers are estimated from data. It’s just a model with very low resolution, 5 × 5 boxes, restricted to two features, with box edges that someone chose by hand. Seen that way, the question isn’t “matrix or model?”. It’s “how much resolution do we want, and how many features?”.\nBelow I build a matrix the usual way, draw the same picture at full resolution with a continuous score, look at the L-shaped decision region policy teams know well, and then compare both on data neither has seen."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#where-the-formulas-come-from",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#where-the-formulas-come-from",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
-    "section": "Where the formulas come from",
-    "text": "Where the formulas come from\nPart 2 used two formulas without explaining them:\n\\[\n\\text{leaf output} = \\frac{\\sum r}{n + \\lambda} \\qquad \\text{similarity} = \\frac{(\\sum r)^2}{n + \\lambda}\n\\]\nEach new tree adds a number \\(w\\) to the prediction of every row in a leaf. The best \\(w\\) minimizes the loss of those rows, plus a penalty on \\(w\\):\n\\[\n\\sum_{i \\in \\text{leaf}} L\\big(y_i,\\ f(x_i) + w\\big) + \\tfrac{1}{2} \\lambda w^2\n\\]\nXGBoost doesn’t minimize this directly. It replaces each \\(L\\) with its second-order Taylor expansion around the current prediction. With \\(g_i\\) and \\(h_i\\), the first and second derivatives of the loss for row \\(i\\), and \\(G\\) and \\(H\\) their sums over the leaf:\n\\[\n\\sum_{i} L\\big(y_i, f(x_i)\\big) + G\\,w + \\tfrac{1}{2}(H + \\lambda)\\,w^2\n\\]\nThat’s a parabola in \\(w\\). Its minimum is at\n\\[\nw^* = -\\frac{G}{H + \\lambda}\n\\]\nand at that minimum the loss drops by \\(\\frac{1}{2}\\frac{G^2}{H + \\lambda}\\). That is the similarity score, without the ½: a split’s gain is how much more the loss drops with two leaves than with one.\n\nFor squared error, \\(L = \\frac{1}{2}(y - f)^2\\), so \\(g_i = -(y_i - f(x_i)) = -r_i\\) and \\(h_i = 1\\). Then \\(G = -\\sum r\\) and \\(H = n\\), which gives the formulas from part 2. The parabola is the loss itself, so the leaf output is the exact minimum.\nThe ½ in the loss is a convention, and xgboost’s reg:squarederror uses it. Without it, \\(g = -2r\\) and \\(h = 2\\), and the leaf becomes \\(\\frac{2 \\sum r}{2n + \\lambda}\\), the same thing with λ halved.\nFor any other loss, the parabola is only an approximation, and each tree takes one Newton step toward the minimum. That’s why XGBoost works with any loss that has a first and second derivative: you give it \\(g\\) and \\(h\\), and the tree-growing code stays the same."
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#data",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#data",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "Data",
+    "text": "Data\nThe Credit data from the ISLR package has 400 credit card holders. The target is Balance, the average card balance. Rating is a credit rating and plays the role of the original score. Income (thousands of dollars) is the second axis, and Age waits for later.\n\nlibrary(tidyverse)\nlibrary(rsample)\nlibrary(yardstick)\nlibrary(mgcv)\nlibrary(patchwork)\n\ncredit &lt;- ISLR::Credit |&gt;\n  as_tibble() |&gt;\n  select(Balance, score = Rating, Income, Age)\n\nset.seed(123)\nsplit &lt;- initial_split(credit, prop = 0.70)\ntrain &lt;- training(split)\ntest  &lt;- testing(split)\n\nEverything is fitted on the 280 training clients. The 120 test clients are used only to evaluate."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#classification",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#classification",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
-    "section": "Classification",
-    "text": "Classification\nFor a 0/1 target, XGBoost (objective = \"binary:logistic\") works on the log-odds scale:\n\nthe model \\(f(x)\\) is a sum of trees, as before, but its output is a log-odds;\nthe probability is \\(p = 1 / (1 + e^{-f})\\);\nbase_score = 0.5 is a probability, so the starting log-odds is 0;\nthe loss is the log loss, \\(L = -[y \\log p + (1 - y) \\log(1 - p)]\\).\n\nIts derivatives with respect to \\(f\\) are \\(g = p - y\\) and \\(h = p(1 - p)\\), so the residual is still \\(y - p\\), and the formulas become\n\\[\n\\text{leaf output} = \\frac{\\sum (y - p)}{\\sum p(1 - p) + \\lambda} \\qquad \\text{similarity} = \\frac{\\left(\\sum (y - p)\\right)^2}{\\sum p(1 - p) + \\lambda}\n\\]\nSame four doses, now with y = 0, 1, 1, 0:\n\nIn round 1 every p is 0.5, so the residuals are ±0.5 and each row’s hessian is 0.25. The leaf for doses 8 and 12 outputs (0.5 + 0.5) / (0.25 + 0.25) = 2. Times 0.3 that’s 0.6 on the log-odds scale, and p goes from 0.5 to 0.646. After two trees, p is 0.256 for the zeros and 0.744 for the ones."
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-matrix-built-the-usual-way",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-matrix-built-the-usual-way",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "The matrix, built the usual way",
+    "text": "The matrix, built the usual way\nCut score and income into 5 bands each at the training quintiles, cross them, and give each cell the mean balance of the training clients inside it. The outer bands are open-ended, so a new client outside the training range still lands in a cell.\n\nbands &lt;- function(x, k = 5) {\n  b &lt;- quantile(x, seq(0, 1, length.out = k + 1))\n  b[c(1, k + 1)] &lt;- c(-Inf, Inf)\n  b\n}\nb_score  &lt;- bands(train$score)\nb_income &lt;- bands(train$Income)\n\nto_cells &lt;- function(d) {\n  d |&gt; mutate(band_score  = cut(score, b_score),\n              band_income = cut(Income, b_income))\n}\n\nmatrix_policy &lt;- to_cells(train) |&gt;\n  summarise(expected = mean(Balance), clients = n(), .by = c(band_score, band_income))\n\nmatrix_policy |&gt;\n  arrange(band_income) |&gt;\n  pivot_wider(id_cols = band_score, names_from = band_income, values_from = expected) |&gt;\n  arrange(band_score) |&gt;\n  knitr::kable(digits = 0)\n\n\n\n\n\n\n\n\n\n\n\n\nband_score\n(-Inf,20.1]\n(20.1,28.1]\n(28.1,41.4]\n(41.4,66.1]\n(66.1, Inf]\n\n\n\n\n(-Inf,227]\n23\n31\n2\n52\nNA\n\n\n(227,303]\n357\n196\n226\n125\n0\n\n\n(303,381]\n682\n665\n496\n317\n56\n\n\n(381,469]\n981\n957\n969\n710\n337\n\n\n(469, Inf]\nNA\nNA\n1129\n1110\n1061\n\n\n\n\n\nRows are score bands, columns are income bands. This table is a fitted model. In machine learning terms it’s a regression tree with 25 leaves whose splits were fixed in advance instead of learned: the prediction is the training mean of the leaf the client falls into. Three cells are empty because no training client has the lowest score with the highest income, or the highest score with one of the two lowest incomes. A client who lands there gets no answer."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#a-trap-min_child_weight",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#a-trap-min_child_weight",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
-    "section": "A trap: min_child_weight",
-    "text": "A trap: min_child_weight\nFit those four rows with xgboost’s defaults and nothing happens: no split, and every prediction stays at 0.5.\nmin_child_weight (default 1) is not a minimum number of rows. It’s a minimum cover, the sum of the hessians in a leaf. For squared error \\(h = 1\\), so cover equals the number of rows. For log loss \\(h = p(1 - p)\\), which is at most 0.25:\n\nOur root has a cover of 4 × 0.25 = 1, so every possible leaf has less than 1, and XGBoost doesn’t split. With min_child_weight = 0, xgboost reproduces the numbers above:\n\nlibrary(xgboost)\n\nd &lt;- data.frame(dose = c(2, 8, 12, 16), y = c(0, 1, 1, 0))\ndtrain &lt;- xgb.DMatrix(as.matrix(d[\"dose\"]), label = d$y)\n\nfit_clf &lt;- function(min_child_weight) {\n  xgb.train(\n    params = list(\n      objective = \"binary:logistic\", base_score = 0.5, eta = 0.3, max_depth = 2,\n      lambda = 0, gamma = 0, min_child_weight = min_child_weight, tree_method = \"exact\"\n    ),\n    data = dtrain,\n    nrounds = 2\n  )\n}\n\npredict(fit_clf(min_child_weight = 1), dtrain)\n\n[1] 0.5 0.5 0.5 0.5\n\nfit &lt;- fit_clf(min_child_weight = 0)\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain, Cover)]\n\n     Tree     ID Feature Split       Gain     Cover\n    &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;      &lt;num&gt;     &lt;num&gt;\n 1:     0    0-0    dose    14  1.3333334 1.0000000\n 2:     0    0-1    dose     5  2.6666668 0.7500000\n 3:     0    0-2    Leaf    NA -0.6000000 0.2500000\n 4:     0    0-3    Leaf    NA -0.6000000 0.2500000\n 5:     0    0-4    Leaf    NA  0.6000000 0.5000000\n 6:     1    1-0    dose    14  0.7317489 0.9151370\n 7:     1    1-1    dose     5  1.4634978 0.6863527\n 8:     1    1-2    Leaf    NA -0.4646435 0.2287842\n 9:     1    1-3    Leaf    NA -0.4646435 0.2287842\n10:     1    1-4    Leaf    NA  0.4646435 0.4575685\n\npredict(fit, dtrain)\n\n[1] 0.2564231 0.7435769 0.7435769 0.2564231\n\n\nThe Cover column is \\(\\sum p(1 - p)\\): 1 at the first root, 0.915 at the second, once p has moved away from 0.5. The leaves are ±0.6 and then ±0.465, which are ±2 and ±1.549 times 0.3. xgboost splits first at 14 instead of 5. Both have the same gain here (1.33), and the final predictions are the same.\nThis matters on real data too. With rare events, most predicted probabilities end up close to 0, each row adds almost nothing to the cover, and the default min_child_weight = 1 can need a hundred rows or more per leaf."
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-same-picture-at-full-resolution",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-same-picture-at-full-resolution",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "The same picture at full resolution",
+    "text": "The same picture at full resolution\nThe continuous version uses the same two features. A GAM fits one smooth curve for score and one for income, and adds them:\n\nstrategic &lt;- gam(Balance ~ s(score) + s(Income), data = train)\n\nNow draw both models on the score × income plane, with the same colour scale. The matrix is the GAM’s picture at 5 × 5 pixels.\n\nedges &lt;- function(b, x) { b[1] &lt;- min(x); b[length(b)] &lt;- max(x); b }\ne_score  &lt;- edges(b_score, credit$score)\ne_income &lt;- edges(b_income, credit$Income)\n\ntiles &lt;- matrix_policy |&gt;\n  mutate(i = as.integer(band_score), j = as.integer(band_income),\n         xmin = e_score[i], xmax = e_score[i + 1],\n         ymin = e_income[j], ymax = e_income[j + 1])\n\ngrid &lt;- expand_grid(score  = seq(min(credit$score), max(credit$score), length.out = 200),\n                    Income = seq(min(credit$Income), max(credit$Income), length.out = 200)) |&gt;\n  mutate(expected = as.numeric(predict(strategic, newdata = pick(everything()))))\n\nbalance_fill &lt;- scale_fill_gradient2(low = \"darkred\", mid = \"#ddddaa\", high = \"midnightblue\",\n                                     midpoint = 600, limits = c(-300, 1700), oob = scales::squish,\n                                     name = \"expected\\nbalance\")\nplane &lt;- list(balance_fill, labs(x = \"score (credit rating)\", y = \"income ($1000s)\"),\n              coord_cartesian(expand = FALSE), theme_minimal())\n\np_matrix &lt;- ggplot(tiles) +\n  geom_rect(aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = expected),\n            colour = \"white\") +\n  plane + ggtitle(\"Policy matrix: 5 x 5 pixels\")\np_gam &lt;- ggplot(grid, aes(score, Income, fill = expected)) +\n  geom_raster() +\n  plane + ggtitle(\"Strategic score: full resolution\")\n\np_matrix + p_gam + plot_layout(guides = \"collect\")\n\n\n\n\n\n\n\n\nThe two pictures say the same thing: balance grows with the score and, for a given score, falls with income. The matrix says it in blocks, and inside each block every client gets the same number. The bands are cut at quintiles, so they are narrow where clients are dense and very wide at the edges. The two white corners are the empty cells."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#two-more-hyperparameters-subsample-and-colsample",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#two-more-hyperparameters-subsample-and-colsample",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
-    "section": "Two more hyperparameters: subsample and colsample",
-    "text": "Two more hyperparameters: subsample and colsample\nsubsample gives each tree a random share of the rows. colsample_bytree and colsample_bynode do the same with columns, per tree or per split. Each tree sees a different part of the data, so the trees are less alike and the model depends less on a few rows or a few features."
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-l",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-l",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "The L",
+    "text": "The L\nA policy team usually puts decisions in the cells instead of expected values. Say the rule is: when the expected balance is above 600, the client gets the lower credit limit. In the matrix, each cell gets one decision. With the continuous score, the rule is a single cutoff curve on the same plane.\n\ndecide &lt;- function(expected) if_else(expected &gt; 600, \"lower limit\", \"higher limit\")\n\ntest &lt;- test |&gt;\n  mutate(cell_expected   = to_cells(test) |&gt;\n                             left_join(matrix_policy, by = c(\"band_score\", \"band_income\")) |&gt;\n                             pull(expected),\n         score_expected  = as.numeric(predict(strategic, newdata = test)),\n         matrix_decision = decide(cell_expected),\n         score_decision  = decide(score_expected),\n         disagree        = matrix_decision != score_decision)\n\nggplot() +\n  geom_rect(data = tiles, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,\n                              fill = decide(expected)), colour = \"white\", alpha = 0.6) +\n  geom_contour(data = grid, aes(score, Income, z = expected), breaks = 600,\n               colour = \"black\", linewidth = 1) +\n  geom_point(data = test, aes(score, Income, shape = disagree), size = 2.4) +\n  scale_fill_manual(values = c(\"higher limit\" = \"#9ecae1\", \"lower limit\" = \"#fc9272\"),\n                    name = \"matrix decision\") +\n  scale_shape_manual(values = c(`FALSE` = 1, `TRUE` = 19),\n                     labels = c(\"same decision\", \"policies disagree\"), name = \"test clients\") +\n  labs(x = \"score (credit rating)\", y = \"income ($1000s)\",\n       subtitle = \"black line: the strategic score's cutoff (expected balance = 600)\") +\n  coord_cartesian(expand = FALSE) +\n  theme_minimal()\n\n\n\n\n\n\n\n\nThe red cells form the staircase, the L that policy teams will recognise. A high score always gets the lower limit. A middle score gets it only when income is low, and each step up in income moves the boundary one band to the right. The black line is the continuous score’s version of the same rule. The staircase is a pixelated copy of the curve, and the filled points are the test clients who fall between the steps, where the two policies decide differently.\nWhich one is right for those clients? Their actual balance tells us:\n\ntest |&gt;\n  filter(!is.na(matrix_decision)) |&gt;\n  mutate(actual = decide(Balance)) |&gt;\n  summarise(clients = n(),\n            `matrix right` = sum(matrix_decision == actual),\n            `score right`  = sum(score_decision == actual),\n            .by = disagree) |&gt;\n  mutate(disagree = if_else(disagree, \"policies disagree\", \"same decision\")) |&gt;\n  knitr::kable()\n\n\n\n\ndisagree\nclients\nmatrix right\nscore right\n\n\n\n\nsame decision\n113\n108\n108\n\n\npolicies disagree\n7\n2\n5\n\n\n\n\n\nWhere the two policies agree, they’re right or wrong together. Only 7 test clients fall between the steps, and for those the continuous score picks the decision their actual balance supports more often than the matrix does. It’s a small number here, because this is a small sample with one cutoff. In a portfolio of millions, the strip between the staircase and the curve is a lot of clients."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#the-hyperparameters-from-xgboost-to-tidymodels",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#the-hyperparameters-from-xgboost-to-tidymodels",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
-    "section": "The hyperparameters, from xgboost to tidymodels",
-    "text": "The hyperparameters, from xgboost to tidymodels\nEvery hyperparameter in this series, with its xgboost default and its name in parsnip’s boost_tree():\n\n\n\n\n\n\n\n\n\nwhat it does\nxgboost\ndefault\nparsnip\n\n\n\n\nnumber of trees\nnrounds\n\ntrees\n\n\nlearning rate ε, multiplies each tree\neta\n0.3\nlearn_rate\n\n\nmaximum depth of each tree\nmax_depth\n6\ntree_depth\n\n\nminimum gain to keep a split, γ\ngamma\n0\nloss_reduction\n\n\npenalty in the leaf and similarity denominators, λ\nlambda\n1\nengine argument\n\n\nminimum cover (sum of hessians) per leaf\nmin_child_weight\n1\nmin_n\n\n\nshare of rows per tree\nsubsample\n1\nsample_size\n\n\nshare of columns per split\ncolsample_bynode\n1\nmtry\n\n\nstarting prediction\nbase_score\nestimated\nengine argument\n\n\n\nmtry is a number of columns, and parsnip converts it to the proportion xgboost expects (counts = TRUE in parsnip::xgb_train()). Engine arguments go in set_engine(\"xgboost\", lambda = 1)."
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#out-of-sample-the-errors",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#out-of-sample-the-errors",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "Out of sample: the errors",
+    "text": "Out of sample: the errors\nBack to expected values. On the test set:\n\ntest |&gt;\n  pivot_longer(c(cell_expected, score_expected), names_to = \"policy\", values_to = \"pred\") |&gt;\n  mutate(policy = recode(policy, cell_expected = \"matrix\", score_expected = \"strategic score\")) |&gt;\n  summarise(RMSE = rmse_vec(Balance, pred), MAE = mae_vec(Balance, pred),\n            R2 = rsq_vec(Balance, pred), .by = policy) |&gt;\n  knitr::kable(digits = 2)\n\n\n\n\npolicy\nRMSE\nMAE\nR2\n\n\n\n\nmatrix\n218.76\n146.72\n0.79\n\n\nstrategic score\n152.83\n94.78\n0.90\n\n\n\n\n\nPlotted against the actual balance, the matrix’s predictions sit on horizontal lines, one per cell: clients with very different balances get the same number. The continuous score follows the diagonal.\n\ntest |&gt;\n  pivot_longer(c(cell_expected, score_expected), names_to = \"policy\", values_to = \"predicted\") |&gt;\n  mutate(policy = recode(policy, cell_expected = \"Policy matrix (5 x 5)\",\n                         score_expected = \"Strategic score (GAM)\")) |&gt;\n  ggplot(aes(Balance, predicted)) +\n  geom_abline(slope = 1, intercept = 0, colour = \"red\") +\n  geom_point(alpha = 0.4) +\n  facet_wrap(~policy) +\n  labs(x = \"actual balance (test set)\", y = \"predicted balance\") +\n  theme_minimal()\n\n\n\n\n\n\n\n\nThe matrix doesn’t lose because it overfits. Its error on the training clients (211) is already above the continuous score’s error on the test clients. It loses because of the resolution: the detail inside each box is thrown away before the model ever sees it.\nOne split of 120 test clients could be luck, so I repeated the whole procedure, bands and cell means included, on 200 random 70/30 splits:\n\nevaluate &lt;- function(split) {\n  tr &lt;- training(split); te &lt;- testing(split)\n  bs &lt;- bands(tr$score); bi &lt;- bands(tr$Income)\n  cells &lt;- function(d) mutate(d, band_score = cut(score, bs), band_income = cut(Income, bi))\n  mat &lt;- cells(tr) |&gt; summarise(pred = mean(Balance), .by = c(band_score, band_income))\n  p_mat &lt;- cells(te) |&gt; left_join(mat, by = c(\"band_score\", \"band_income\")) |&gt; pull(pred)\n  p_gam &lt;- predict(gam(Balance ~ s(score) + s(Income), data = tr), newdata = te)\n  tibble(matrix = rmse_vec(te$Balance, p_mat), strategic = rmse_vec(te$Balance, p_gam),\n         empty = sum(is.na(p_mat)))\n}\n\nset.seed(1)\nruns &lt;- map(1:200, \\(i) evaluate(initial_split(credit, prop = 0.70))) |&gt; list_rbind()\n\nruns |&gt;\n  summarise(`mean RMSE, matrix` = mean(matrix), `mean RMSE, strategic` = mean(strategic),\n            `splits the strategic score wins` = sum(strategic &lt; matrix),\n            `test clients in an empty cell` = sum(empty)) |&gt;\n  knitr::kable(digits = 0)\n\n\n\n\n\n\n\n\n\n\nmean RMSE, matrix\nmean RMSE, strategic\nsplits the strategic score wins\ntest clients in an empty cell\n\n\n\n\n222\n147\n200\n65\n\n\n\n\n\nThe continuous score wins in every split. The clients who fell into an empty cell got no prediction from the matrix, and yardstick drops those rows, which flatters the matrix slightly."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#what-i-left-out",
-    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#what-i-left-out",
-    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
-    "section": "What I left out",
-    "text": "What I left out\n\ntree_method = \"hist\", the default, groups each feature into bins and only tries thresholds between bins. It’s much faster on large data.\nMissing values: each split learns a default direction for them (the Missing column in xgb.model.dt.tree()).\nalpha, an L1 penalty on the leaf outputs, next to λ’s L2.\n\nThe code for the animations is in this post’s folder on GitHub, and the XGBoost implementation it uses is in part 1’s folder."
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-third-feature",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#the-third-feature",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "The third feature",
+    "text": "The third feature\nThe second limit is the number of features. Adding Age to the continuous score is one more term:\n\nstrategic_age &lt;- gam(Balance ~ s(score) + s(Income) + s(Age), data = train)\nrmse_vec(test$Balance, predict(strategic_age, newdata = test))\n\n[1] 153.2589\n\n\nIn the matrix, age means a cube of 5 × 5 × 5 = 125 cells. With 280 training clients that’s about two clients per cell, most cells too thin to trust and many empty. That’s why matrices stop at two features: not because the third doesn’t matter, but because the format can’t hold it.\nHere age turns out not to help: the test error barely moves. That’s a useful answer too, and it took one line to get."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#what-this-means-for-the-policy-team",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#what-this-means-for-the-policy-team",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "What this means for the policy team",
+    "text": "What this means for the policy team\nNothing has to be thrown away. The matrix’s real strength is that anyone can read it, and that can be kept as a view of the model instead of the model itself:\n\nFit the continuous score on all the features that matter.\nShow it the way the team is used to: each term’s curve (plot(strategic)), or a matrix filled with the score’s predictions at the cell centres, if a table is what the committee reads.\nMake decisions with the full-resolution score, so the clients between the steps get the decision their data supports.\n\nMonitoring also gets simpler. Instead of the volume and rate of every cell, you follow one score’s distribution and calibration, and when the data changes you refit instead of moving cut points by hand."
+  },
+  {
+    "objectID": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#conclusion",
+    "href": "posts/2026-12-06-credit-policy-matrix-vs-score/index.html#conclusion",
+    "title": "A credit policy matrix is a low-resolution model",
+    "section": "Conclusion",
+    "text": "Conclusion\nA policy matrix is a model: a lookup table fitted on data, with two features and a resolution of a few boxes per axis. Drawn next to a continuous score on the same features, it’s the same picture in big pixels, and its L-shaped staircase is a rough copy of the continuous cutoff curve. On held-out data, the full-resolution version makes clearly smaller errors, and it can take more features without running out of clients per cell.\nThese are 400 clients and one target. Before replacing a production matrix, run the same comparison on your own portfolio, with the target and the decision rule your policy actually uses."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
+    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
+    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
     "section": "",
-    "text": "I have a slide deck, in Portuguese, that computes XGBoost by hand on a dataset of four points. This series turns it into animations. Every number in the images comes from a small implementation I wrote for the animations, and I checked each one against the xgboost R package. Each post ends with the R code that prints the same numbers."
+    "text": "This is part 2 of a series based on a slide deck I made, in Portuguese, that computes XGBoost by hand.\nPart 1 took the trees as given. Here we grow the first one. It’s fitted to the residuals of the starting prediction 0.5: −6.5, 3.5, 4.5 and −5.5 for doses 2, 8, 12 and 16."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-data",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-data",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
-    "section": "The data",
-    "text": "The data\nFour doses of a drug and their effect. Too little or too much is bad, so a straight line can’t fit this. Trees can.\n\n\n\ndose\ny\n\n\n\n\n2\n-6\n\n\n8\n4\n\n\n12\n5\n\n\n16\n-5"
+    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#similarity-how-well-a-group-of-residuals-agrees",
+    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#similarity-how-well-a-group-of-residuals-agrees",
+    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
+    "section": "Similarity: how well a group of residuals agrees",
+    "text": "Similarity: how well a group of residuals agrees\nXGBoost scores a group of residuals with a similarity score:\n\\[\n\\text{similarity} = \\frac{(\\text{sum of residuals})^2}{\\text{number of residuals} + \\lambda}\n\\]\nResiduals with the same sign add up, and the score is high. Residuals with opposite signs cancel out, and the score is low. For now λ = 0. With all four residuals in one group:\n\\[\n\\frac{(-6.5 + 3.5 + 4.5 - 5.5)^2}{4} = \\frac{(-4)^2}{4} = 4\n\\]\nThat’s low: the residuals cancel out, so one number can’t describe them."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-model",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-model",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
-    "section": "The model",
-    "text": "The model\nAn XGBoost model is a starting value plus a sum of trees, each one multiplied by a small number:\n\\[\nf(x) = 0.5 + \\varepsilon \\cdot \\text{tree}_1(x) + \\varepsilon \\cdot \\text{tree}_2(x) + \\dots\n\\]\n\n0.5 is the starting prediction for everyone (base_score).\nε is the learning rate (eta). Here it’s 0.3.\neach tree is fitted to the residuals left by everything before it: y − f(x).\n\nThat’s the whole loop: compute the residuals, fit a small tree to them, shrink the tree by ε, add it to the model, repeat.\n\nThe trees here have depth 2, so each one cuts the doses into at most three groups. With squared error and no regularization, a leaf outputs the mean residual of its doses. Part 2 shows how the tree picks its cuts, and part 3 shows why the leaf output is a mean.\nAfter 20 rounds the curve goes through all four points. With four points that’s memorizing, not learning, and that’s where the regularization in part 2 comes in."
+    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#gain-is-a-split-worth-it",
+    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#gain-is-a-split-worth-it",
+    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
+    "section": "Gain: is a split worth it?",
+    "text": "Gain: is a split worth it?\nA split divides a group in two. Its gain is how much the similarity improves:\n\\[\n\\text{gain} = \\text{similarity}_\\text{left} + \\text{similarity}_\\text{right} - \\text{similarity}_\\text{parent}\n\\]\nXGBoost tries every threshold between two neighbouring doses, keeps the split with the highest gain and repeats inside each side until it reaches max_depth:\n\n\n\n\nnode\nsplit\ngain\n\n\n\n\nroot\ndose &lt; 5\n40.33\n\n\nroot\ndose &lt; 10\n1.00\n\n\nroot\ndose &lt; 14\n27.00\n\n\nright node\ndose &lt; 10\n10.67\n\n\nright node\ndose &lt; 14\n60.17\n\n\n\nThe search is greedy: it picks the best split at each node and never goes back. Each leaf then outputs the mean residual of its doses: −6.5, 4 and −5.5. With λ the formula becomes sum of residuals / (number of residuals + λ). Part 3 shows where both formulas come from."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-first-two-trees-piece-by-piece",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-first-two-trees-piece-by-piece",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
-    "section": "The first two trees, piece by piece",
-    "text": "The first two trees, piece by piece\n\nThe prediction for dose 2 after two trees is 0.5 − 1.95 − 1.365 = −2.815. Each tree moves it 30% of the way it would like to go, and the next tree works on what is left: the residual of dose 2 goes from −6.5 to −4.55, then to −3.185."
+    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#γ-gamma-pruning-splits-that-dont-gain-enough",
+    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#γ-gamma-pruning-splits-that-dont-gain-enough",
+    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
+    "section": "γ (gamma): pruning splits that don’t gain enough",
+    "text": "γ (gamma): pruning splits that don’t gain enough\ngamma is the minimum gain a split needs. After the tree is grown, XGBoost goes back from the bottom up and removes every split with gain − γ &lt; 0. It stops at the first split it keeps, so a weak split survives when a stronger split below it survives.\n\n\nγ = 45: the root’s gain (40.33) is below γ, but its child (60.17) is above, so both stay.\nγ above 60.17: the child goes, then the root has only leaves below it and its gain is below γ, so it goes too. The tree becomes a single leaf, the mean of all residuals: −1.\n\nFor a whole model, here are the two trees from part 1 with gamma = 50. The first tree keeps both splits, as above. The second tree’s gains are 19.76 and 29.48, both below 50, so it becomes a single leaf: the mean of its residuals, (−4.55 + 2.3 + 3.3 − 3.85) / 4 = −0.7, times 0.3:\n\nlibrary(xgboost)\n\nd &lt;- data.frame(dose = c(2, 8, 12, 16), y = c(-6, 4, 5, -5))\ndtrain &lt;- xgb.DMatrix(as.matrix(d[\"dose\"]), label = d$y)\n\nfit_xgb &lt;- function(lambda, gamma, nrounds) {\n  xgb.train(\n    params = list(\n      objective = \"reg:squarederror\", base_score = 0.5, eta = 0.3,\n      max_depth = 2, lambda = lambda, gamma = gamma, tree_method = \"exact\"\n    ),\n    data = dtrain,\n    nrounds = nrounds\n  )\n}\n\nfit &lt;- fit_xgb(lambda = 0, gamma = 50, nrounds = 2)\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain)]\n\n    Tree     ID Feature Split     Gain\n   &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;    &lt;num&gt;\n1:     0    0-0    dose     5 40.33333\n2:     0    0-1    Leaf    NA -1.95000\n3:     0    0-2    dose    14 60.16667\n4:     0    0-3    Leaf    NA  1.20000\n5:     0    0-4    Leaf    NA -1.65000\n6:     1    1-0    Leaf    NA -0.21000\n\npredict(fit, dtrain)\n\n[1] -1.66  1.49  1.49 -1.36\n\n\nThe xgboost paper writes the gain with a factor of ½. The R package reports the gain without it and compares that number with γ, and so do the numbers in this post. You can see it above: with the ½, the 60.17 split would be 30.08 and γ = 50 would prune it."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-same-numbers-from-xgboost",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-same-numbers-from-xgboost",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
-    "section": "The same numbers from xgboost",
-    "text": "The same numbers from xgboost\nThe R package returns the same two trees. A few settings make it match the hand computation:\n\nlambda = 0, so the leaves output plain means. The default is 1.\nbase_score = 0.5. Recent versions estimate it from the data when you don’t set it (here it would be −0.5, the mean of y).\ntree_method = \"exact\" tries every threshold, as we do by hand. The default, \"hist\", groups the values into bins first.\n\n\nlibrary(xgboost)\n\nd &lt;- data.frame(dose = c(2, 8, 12, 16), y = c(-6, 4, 5, -5))\ndtrain &lt;- xgb.DMatrix(as.matrix(d[\"dose\"]), label = d$y)\n\nfit &lt;- xgb.train(\n  params = list(\n    objective = \"reg:squarederror\", base_score = 0.5, eta = 0.3,\n    max_depth = 2, lambda = 0, gamma = 0, tree_method = \"exact\"\n  ),\n  data = dtrain,\n  nrounds = 2\n)\n\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain)]\n\n     Tree     ID Feature Split     Gain\n    &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;    &lt;num&gt;\n 1:     0    0-0    dose     5 40.33333\n 2:     0    0-1    Leaf    NA -1.95000\n 3:     0    0-2    dose    14 60.16667\n 4:     0    0-3    Leaf    NA  1.20000\n 5:     0    0-4    Leaf    NA -1.65000\n 6:     1    1-0    dose     5 19.76333\n 7:     1    1-1    Leaf    NA -1.36500\n 8:     1    1-2    dose    14 29.48166\n 9:     1    1-3    Leaf    NA  0.84000\n10:     1    1-4    Leaf    NA -1.15500\n\npredict(fit, dtrain)\n\n[1] -2.815  2.540  2.540 -2.305\n\n\nIn the Leaf rows, the Gain column holds the leaf’s output, already multiplied by eta: −1.95 is 0.3 × −6.5. xgboost puts the second cut at 14, halfway between 12 and 16. The predictions are −2.815, 2.54, 2.54 and −2.305, the same as in the picture above."
-  },
-  {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#why-shrink-each-tree",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#why-shrink-each-tree",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
-    "section": "Why shrink each tree?",
-    "text": "Why shrink each tree?\nWithout ε, each tree would jump straight to the residuals, and noise is part of the residuals. Below are the same data, the same depth-2 trees and three learning rates. The data are 60 noisy points around a curve, and the bottom panel shows the error against the true curve (the dashed line), which in real life you’d estimate on validation data.\n\n\nε = 1 is at its best by round 3, then starts fitting the noise.\nε = 0.3 gets lower, with its best at round 14, then slowly gets worse.\nε = 0.05 needs many more trees and is still improving at round 100.\n\nA smaller learning rate needs more trees, and each tree copies less of the noise. In practice you set a small eta and pick the number of trees with early stopping on validation data. The untuned vs tuned xgboost post shows the same idea on 1,000 noisy points."
-  },
-  {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#how-the-animations-were-made",
-    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#how-the-animations-were-made",
-    "title": "XGBoost by hand, part 1: a sum of small trees",
-    "section": "How the animations were made",
-    "text": "How the animations were made\nThe images come from Python: an exact, one-feature version of XGBoost in about 100 lines, and matplotlib frames saved as GIFs. The code is in this post’s folder on GitHub (_xgb_core.py and _make_gifs.py). Running python _xgb_core.py checks it against the xgboost numbers in this series.\nNext: part 2, how one tree is grown and pruned."
-  },
-  {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "",
-    "text": "A {targets} pipeline makes an analysis easier to reproduce: each target is a named step, dependencies form a graph, and cached results let tar_make() focus work where it is needed. But when a pipeline is running, it can still be useful to see its state, understand what changed, and trace a warning or error back to the code that produced it.\nThat is the problem I wanted to explore with targetsboard, a graphical companion for authors of {targets} pipelines. I have released its first version, v0.1.0. This post is a short introduction for researchers, data scientists and data engineers who already use targets or are curious about making analytical workflows easier to inspect and operate.\nThe package is still experimental and at an early stage. The board is intended to help you understand a pipeline while working on it; it does not replace the pipeline script, the store, version control, or the decisions that make an analysis reproducible."
-  },
-  {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "What the board shows",
-    "text": "What the board shows\ntargetsboard draws the pipeline as a directed graph. Nodes show whether targets are up to date, outdated, running or in error. Focus a target to see its place in the dependency graph and preview its value. The board also surfaces warnings and errors, with supporting information such as a traceback and code you can use to reproduce or debug a target.\n\n\n\ntargetsboard while a pipeline is running: target statuses are visible in the graph, and the selected problem shows its error, traceback and reproducible code in the side pane.\n\n\nThis view connects a few familiar reproducibility and MLOps concerns to the work of an R analysis: lineage is visible in the dependency graph, run status is visible as work progresses, and debugging context is attached to the target that needs attention. The graph is a way to inspect the pipeline, not a substitute for recording code, data inputs and environment details in your project."
-  },
-  {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "Try it with an existing project",
-    "text": "Try it with an existing project\nInstall the released package from GitHub:\nremotes::install_github(\"Athospd/targetsboard@v0.1.0\")\nOpen an R session in a project that already has a {targets} pipeline, then start the board:\nlibrary(targetsboard)\n\napp &lt;- tar_board()\ntar_board() starts the board in a background R process and opens it in your browser. It uses the targets script and store configured for the current project, just as tar_watch() does. You can then run the pipeline from R as usual:\ntargets::tar_make()\nAs targets run, watch their statuses update on the graph. Select a node to inspect its dependencies and value. If something warns or errors, open its problem details to review the message and traceback, then use the provided code to reproduce the target or start a debug run.\nYou can also start a run from the board. Run all builds the pipeline; target menus and selection let you run or invalidate a target, or work with a group. The Problems and Log tabs collect issues and output from the latest board run. The board’s run controls include options to continue after errors or treat warnings as errors, which can help reveal multiple issues or stop at a warning with a debugging workspace.\nWhen you are finished, close the board with its power button or stop its background process from R:\napp$kill()\nThe pipeline remains defined by your targets project. targetsboard does not silently rewrite _targets.R; the controls start runs or invalidation through targets and help you inspect what happened. This keeps the project script as the place to review how the analysis is built."
-  },
-  {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "See it in action",
-    "text": "See it in action\nThe short demo follows a pipeline run, changes the graph layout, previews target values, and finds, fixes and rebuilds after an error:\n\n\n\nWatch the targetsboard demo on YouTube"
-  },
-  {
-    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
-    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
-    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
-    "section": "First release, early project",
-    "text": "First release, early project\nVersion 0.1.0 turns an earlier prototype into a board for following and operating a pipeline during development. It includes graph and status views, target and group actions, problem and run logs, value previews, and debugging support. It also remembers graph layout and includes example pipelines for trying different situations.\nThis is the first release, not a claim that every workflow or large pipeline is covered. The repository describes the package as experimental and notes that performance and usability still need work. If you try it, please share issues and ideas on GitHub. The code and installation instructions are in the targetsboard repository."
-  },
-  {
-    "objectID": "posts/2026-11-20-targetsboard/index.html",
-    "href": "posts/2026-11-20-targetsboard/index.html",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "",
-    "text": "This weekend’s project was {targetsboard}, an alternative Shiny + React UI to monitor and (perhaps one day) control {targets}’ DAGs. For those familiar with {targets}, it serves as an alternative to the default tar_watch().\nI absolutely LOVE the {targets} package, and I mostly did this project for fun (and it was indeed fun!). However, it will take some time to make it minimally viable, so I’m publishing it with the hope of finding skilled folks to help take the idea and develop a proper version."
-  },
-  {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#the-idea",
-    "href": "posts/2026-11-20-targetsboard/index.html#the-idea",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "The idea",
-    "text": "The idea\nThe main concept of this project is to propose a data orchestration tool designed with Data Scientists in mind, emphasizing reproducibility, reporting, and a robust feedback loop. It would be fantastic to have an Airflow-grade tool centered on Data Science!\nAnd honestly, I believe that R has what it takes to be a leading force in this area. R has the potential to be an enterprise-ready, first-class citizen in MLOps. Packages like {targets}, {shiny}, {reactR}, {tidyverse}, {quarto}, {vetiver}, {sparklyr}, {dbplyr}, etc., are simply AMAZING!"
-  },
-  {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
-    "href": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "How to try it",
-    "text": "How to try it\nThe package is at an ultra-early, experimental stage. Install the development version from GitHub:\nremotes::install_github(\"Athospd/targetsboard\")\nIn your normal, day-to-day targets workflow, launch the board with tar_board(). It runs in the background and is served at localhost:9999:\nlibrary(targetsboard)\n\n# launch the app\napp &lt;- tar_board()\n\n# go to localhost:9999 where the board is being served\nbrowseURL(\"http://localhost:9999\")\n\n# you can check it is alive, running on background\napp$is_alive()\nIt keeps track of your targets’ metadata just like tar_watch() would. Run your pipeline as usual and watch the DAG update:\ntar_make()\nWhen you are done, shut the app down:\napp$kill()"
-  },
-  {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
-    "href": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "Packages to put under your radar",
-    "text": "Packages to put under your radar\n\n{targets}: amazing data orchestration with a focus on data science.\n{reactR}: a powerful templating toolkit to connect R with React components (I used the reactflow React lib as the DAG interface).\n{shiny}: now also available for Python, a rich web app framework, awesome for us mortal data scientists."
-  },
-  {
-    "objectID": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
-    "href": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
-    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
-    "section": "Let’s discuss it!",
-    "text": "Let’s discuss it!\nWhat orchestration tools do you know that are already DS-friendly? What data orchestration tool do you like the most? What are your thoughts on my beloved R in the MLOps field? Please let me know.\nCode: https://github.com/Athospd/targetsboard"
-  },
-  {
-    "objectID": "index.html",
-    "href": "index.html",
-    "title": "Athos Damiani",
-    "section": "",
-    "text": "nrounds = 01\nnrounds = 02\nnrounds = 03\nnrounds = 04\nnrounds = 05\nnrounds = 06\nnrounds = 07\nnrounds = 08\nnrounds = 09\nnrounds = 10\nnrounds = 11\nnrounds = 12\nnrounds = 13\nnrounds = 14\nnrounds = 15\nnrounds = 16\nnrounds = 17\nnrounds = 18\nnrounds = 19\nnrounds = 20\nnrounds = 21\nnrounds = 22\nnrounds = 23\nnrounds = 24\nnrounds = 25\nnrounds = 26\nnrounds = 27\nnrounds = 28\nnrounds = 29\nnrounds = 30\n\n\n\n\n\nData Scientist · Statistics · ML · Data Engineering\nI build ML models and shiny apps, the pipelines that feed them and the infrastructure to run them in production. 13+ years in finance, regulation and fraud prevention.\n\nPreviously at Nubank Bank of England Serasa Experian Itaú\n\n\nResume Projects  GitHub  LinkedIn  Email"
-  },
-  {
-    "objectID": "index.html#stack",
-    "href": "index.html#stack",
-    "title": "Athos Damiani",
-    "section": "Stack",
-    "text": "Stack\n\nPython R SQL Spark PySpark Databricks MLflow AI Torch PyTorch Scala Docker Git Bash Shiny Posit Connect"
-  },
-  {
-    "objectID": "index.html#what-i-do",
-    "href": "index.html#what-i-do",
-    "title": "Athos Damiani",
-    "section": "What I do",
-    "text": "What I do\n\n\nCredit & fraud models\nRisk, lending and fraud models, from first fit to monitoring.\nNubank Itaú Serasa Experian ClearSale\n\n\nML in production\nDeploy and monitor on Databricks. Wrote XGBoost-to-SQL scoring for tidypredict.\nDatabricks tidypredict\n\n\nData pipelines\nTested, version-controlled batch pipelines.\nSpark PySpark SQL R\n\n\nData products\nInternal tools and dashboards for client teams.\nBank of England Global pharma Shiny"
-  },
-  {
-    "objectID": "index.html#background",
-    "href": "index.html#background",
-    "title": "Athos Damiani",
-    "section": "Background",
-    "text": "Background\n\n\nB.Sc. Statistics\nUniversity of São Paulo\n\n\nCo-founder, Curso-R\nR training in Brazil\n\n\n~10K followers\nWriting about data on LinkedIn\n\n\n\n\n“One of the most brilliant data scientists I’ve ever worked with … curious, analytical, committed, hands-on.” — Carlos Abdalad, LinkedIn recommendation"
-  },
-  {
-    "objectID": "index.html#latest-posts",
-    "href": "index.html#latest-posts",
-    "title": "Athos Damiani",
-    "section": "Latest posts",
-    "text": "Latest posts\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 1: a sum of small trees\n\n\n\nXGBoost on four data points, one round at a time: start from 0.5, fit a tree to the residuals, shrink it, add it. Animated, and checked against the real xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 2: how one tree is grown and pruned\n\n\n\nSimilarity scores, gain, the greedy split search, pruning with gamma and shrinking with lambda, animated on four data points and checked against xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 3: gradients, hessians and classification\n\n\n\nWhere the similarity and leaf formulas come from (a second-order Taylor expansion), the same algorithm on a 0/1 target, a min_child_weight trap, and the remaining hyperparameters.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items\n\nSee all posts →"
-  },
-  {
-    "objectID": "blog.html",
-    "href": "blog.html",
-    "title": "Blog",
-    "section": "",
-    "text": "Order By\n      Default\n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        Title\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 1: a sum of small trees\n\n\n\nmachine learning\n\nxgboost\n\nconcepts\n\nr\n\nanimation\n\n\n\n\nXGBoost on four data points, one round at a time: start from 0.5, fit a tree to the residuals, shrink it, add it. Animated, and checked against the real xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 2: how one tree is grown and pruned\n\n\n\nmachine learning\n\nxgboost\n\nconcepts\n\nr\n\nanimation\n\n\n\n\nSimilarity scores, gain, the greedy split search, pruning with gamma and shrinking with lambda, animated on four data points and checked against xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 3: gradients, hessians and classification\n\n\n\nmachine learning\n\nxgboost\n\nconcepts\n\nr\n\nanimation\n\n\n\n\nWhere the similarity and leaf formulas come from (a second-order Taylor expansion), the same algorithm on a 0/1 target, a min_child_weight trap, and the remaining hyperparameters.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nPDP and ICE plots: how does the model use a feature?\n\n\n\nmachine learning\n\ninterpretability\n\nxgboost\n\ntidymodels\n\nr\n\n\n\n\nSHAP ranks the features. Partial dependence (PDP) and ICE plots show how the predictions move when one feature changes, and ICE curves can reveal interactions.\n\n\n\n\n\n\nDec 1, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetsboard 0.1.0: a live view of your {targets} pipeline\n\n\n\nr\n\ntargets\n\nreproducibility\n\nmlops\n\npackages\n\n\n\n\nAn introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.\n\n\n\n\n\n\nNov 22, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetfy: turn your R scripts into a {targets} pipeline\n\n\n\nr\n\ntargets\n\nclaude code\n\nai\n\n\n\n\nA Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.\n\n\n\n\n\n\nNov 21, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{targetsboard}: a Shiny + React board for {targets} pipelines\n\n\n\nr\n\ntargets\n\nshiny\n\nreactR\n\nmlops\n\npackages\n\n\n\n\nAn experimental alternative to targets::tar_watch() to monitor and (perhaps one day) control targets’ DAGs from the UI.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nDropping highly correlated features can throw away the signal\n\n\n\nmachine learning\n\nfeature selection\n\nlightgbm\n\ntidymodels\n\nr\n\n\n\n\nA LightGBM simulation where two features with correlation 0.99 carry the signal together, and removing one of them drops the AUROC from about 0.65 to 0.54.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWinding a cosine around a circle: the Fourier transform in a GIF\n\n\n\nconcepts\n\nr\n\nfourier transform\n\nanimation\n\n\n\n\nAn R animation, inspired by 3Blue1Brown, that wraps cos(20t) around the complex plane and tracks its centre of mass as the winding frequency changes.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nGentle introduction to the learning rate parameter\n\n\n\nconcepts\n\ndeep learning\n\ntorch\n\nr\n\noptimization\n\n\n\n\nThree copies of the same model, fitted by gradient descent with three different learning rates: too low, too high and just right.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science, 2026 edition\n\n\n\ntop 10\n\npackages\n\nr\n\n\n\n\nNine years after my first top 10, an updated list: tidymodels, Quarto, targets and torch move in, and dplyr and tidyr join the rest of the tidyverse.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nUntuned vs tuned xgboost, one tree at a time\n\n\n\nmachine learning\n\nxgboost\n\ntidymodels\n\nr\n\nanimation\n\n\n\n\nThe same xgboost model fitted to a noisy sine twice, with default and with tuned hyperparameters, animated one boosting round at a time.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nQuerying Parquet with SQL from R, no warehouse needed\n\n\n\nr\n\nduckdb\n\nsql\n\nparquet\n\n\n\n\nDuckDB + dbplyr: write dplyr, run SQL, read parquet. All in-process.\n\n\n\n\n\n\nNov 17, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nNeural Style Transfer with Torch\n\n\n\nanalysis\n\nconcepts\n\ntutorials\n\ndeep learning\n\ntorch\n\nneural style transfer\n\nmodeling\n\n\n\n\nNeural Style Transfer is one of the most fun techniques in deep learning. This post shows how to implement an NST network with torch.\n\n\n\n\n\n\nFeb 22, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nSimple audio classification with torch\n\n\n\ntorch\n\nr\n\naudio processing\n\n\n\n\nThis article translates Daniel Falbel’s post on “Simple Audio Classification” from TensorFlow/Keras to torch/torchaudio.\n\n\n\n\n\n\nFeb 4, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{tabulizer}: PDF table to data.frame in seconds\n\n\n\ntutorials\n\ndata cleaning\n\npdf\n\ntabulizer\n\npdftools\n\n\n\n\nHow to easily extract a table from a PDF with the tabulizer::extract_tables() function\n\n\n\n\n\n\nJan 8, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost predictions straight from SQL\n\n\n\ntutorials\n\nsql\n\nxgboost\n\nmachine learning\n\n\n\n\nBuild an XGBoost in R and have SQL generate the predictions with one line of code using {tidypredict}.\n\n\n\n\n\n\nAug 29, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nBechdel: Movies and Sexism\n\n\n\nanalysis\n\nggplot2\n\ntidyverse\n\napi\n\nimdb\n\n\n\n\nThe Bechdel test checks whether a movie meets a simple condition: two (named) women talk to each other about something other than a man. There is a database of movies rated by the Bechdel index, and we analyzed it.\n\n\n\n\n\n\nJun 9, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nData Challenge - Image recovery\n\n\n\nannouncements\n\napp\n\npackages\n\n\n\n\nIn the second edition of the Data Challenge we’ll try to recover the color of an image using regression and decision tree models.\n\n\n\n\n\n\nAug 9, 2018\n\n\nAthos Damiani, Daniel Falbel, Bruna Wundervald\n\n\n\n\n\n\n\n\n\n\n\n\nAre tree-based models immune to multicollinearity?\n\n\n\nconcepts\n\nmachine learning\n\nrandom forest\n\nmulticollinearity\n\n\n\n\nTree-based models like decision trees, random forest, ligthGBM and xgboost are known, among other qualities, for their robustness to multicollinearity. This post shows that this is not entirely true.\n\n\n\n\n\n\nMay 22, 2018\n\n\nAthos Damiani, Julio Trecenti\n\n\n\n\n\n\n\n\n\n\n\n\nBring it on - Guess The Correlation Kaggle Competition\n\n\n\nannouncements\n\nkaggle\n\ndeep learning\n\n\n\n\nWe created a Kaggle competition to teach the machine to guess the correlation of a scatterplot. Challenge on!\n\n\n\n\n\n\nMar 29, 2018\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nHow to make R tell you on telegram that bitcoin is cheap\n\n\n\ntutorials\n\ntelegram\n\nbitcoin\n\n\n\n\nA fun project to make R send a message to your phone via Telegram when the price of bitcoin goes up or down a lot!\n\n\n\n\n\n\nAug 19, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLogistic Regression in: the world’s smallest deep learning\n\n\n\nconcepts\n\ndeep learning\n\nneural networks\n\nlogistic regression\n\nkeras\n\nglm\n\n\n\n\nDeep learning is big news, but there are many myths around it that end up scaring away people who could benefit from it and contribute to the data analyst community. This post aims to open the black box a little to bust some of these fables.\n\n\n\n\n\n\nJul 29, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWoE in R with tidywoe\n\n\n\ntutorials\n\nwoe\n\n\n\n\nWoE (weight of evidence) is a tool widely used in logistic regression applications, mainly in credit scoring. The tidywoe package offers a simple interface to make this task easier.\n\n\n\n\n\n\nJul 6, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nPrincipal Components: Intuition\n\n\n\nconcepts\n\npca\n\nprincipal components\n\nplotly\n\n\n\n\nA simple graphical illustration to give some intuition about what a Principal Component Analysis does.\n\n\n\n\n\n\nJun 24, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLollapalooza according to Spotify\n\n\n\nanalysis\n\nspotify\n\nlollapalooza\n\napi\n\n\n\n\nWeb scraping the Lollapalooza São Paulo 2017 schedule and joining it with band popularity from the Spotify API, in R.\n\n\n\n\n\n\nMar 27, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science\n\n\n\ntop 10\n\npackages\n\n\n\n\nMy 2017 top 10 of the R packages that changed how data science is done in R, from purrr to the magrittr pipe.\n\n\n\n\n\n\nFeb 21, 2017\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items"
-  },
-  {
-    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html",
-    "href": "posts/2026-11-17-parquet-sql-from-r/index.html",
-    "title": "Querying Parquet with SQL from R, no warehouse needed",
-    "section": "",
-    "text": "A lot of data engineering work is just moving tables around and aggregating them. You don’t always need a cluster for that. DuckDB is an in-process analytical database that reads Parquet directly, and with dbplyr you can write dplyr code that gets translated to SQL.\nlibrary(DBI)\nlibrary(dplyr)\nlibrary(dbplyr)\n\ncon &lt;- dbConnect(duckdb::duckdb())"
-  },
-  {
-    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
-    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
-    "title": "Querying Parquet with SQL from R, no warehouse needed",
-    "section": "Create some “raw” data as Parquet",
-    "text": "Create some “raw” data as Parquet\n\nset.seed(42)\ntransactions &lt;- data.frame(\n  id       = 1:10000,\n  customer = sample(sprintf(\"C%03d\", 1:200), 10000, replace = TRUE),\n  amount   = round(rexp(10000, 1 / 80), 2),\n  day      = as.Date(\"2026-01-01\") + sample(0:89, 10000, replace = TRUE)\n)\n\npath &lt;- tempfile(fileext = \".parquet\")\nduckdb::duckdb_register(con, \"tx_df\", transactions)\ndbExecute(con, sprintf(\"COPY tx_df TO '%s' (FORMAT PARQUET)\", path))\n\n[1] 10000"
-  },
-  {
-    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
-    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
-    "title": "Querying Parquet with SQL from R, no warehouse needed",
-    "section": "Query the file lazily with dplyr",
-    "text": "Query the file lazily with dplyr\ntbl() points at the parquet file, nothing is loaded into R yet.\n\ntx &lt;- tbl(con, sql(sprintf(\"SELECT * FROM read_parquet('%s')\", path)))\n\nmonthly &lt;- tx |&gt;\n  mutate(month = date_trunc(\"month\", day)) |&gt;\n  group_by(month) |&gt;\n  summarise(\n    n_tx      = n(),\n    customers = n_distinct(customer),\n    revenue   = sum(amount, na.rm = TRUE)\n  ) |&gt;\n  arrange(month)\n\nThis is the SQL dbplyr generated:\n\nshow_query(monthly)\n\n&lt;SQL&gt;\nSELECT\n  \"month\",\n  COUNT(*) AS n_tx,\n  COUNT(DISTINCT row(customer)) AS customers,\n  SUM(amount) AS revenue\nFROM (\n  SELECT q01.*, date_trunc('month', \"day\") AS \"month\"\n  FROM (SELECT * FROM read_parquet('C:\\Users\\ap_da\\AppData\\Local\\Temp\\RtmpmYMvdD\\file14b686d74f70.parquet')) q01\n) q01\nGROUP BY \"month\"\nORDER BY \"month\"\n\n\nAnd only now do we pull the (small) result into R:\n\ncollect(monthly)\n\n# A tibble: 3 × 4\n  month                n_tx customers revenue\n  &lt;dttm&gt;              &lt;dbl&gt;     &lt;dbl&gt;   &lt;dbl&gt;\n1 2026-01-01 00:00:00  3467       200 283743.\n2 2026-02-01 00:00:00  3118       200 248429.\n3 2026-03-01 00:00:00  3415       200 275635.\n\n\nThe same pattern scales up: swap DuckDB for Spark (sparklyr) or Databricks SQL and the dplyr code stays the same."
-  },
-  {
-    "objectID": "posts/2026-11-21-targetfy/index.html",
-    "href": "posts/2026-11-21-targetfy/index.html",
-    "title": "targetfy: turn your R scripts into a {targets} pipeline",
-    "section": "",
-    "text": "I like {targets}. It made the top 4 of my 2026 package list. But most of my R code doesn’t start as a pipeline. It starts as a script, analysis.R, that I run top to bottom, and it grows. By the time I’d like caching, the work to rewrite it is enough to keep putting it off.\nSo I wrote targetfy, a skill for Claude Code that does the rewrite for me. You point it at your scripts and it writes the equivalent {targets} pipeline. This is the first post about it, so here’s what it does and how to try it."
-  },
-  {
-    "objectID": "posts/2026-11-21-targetfy/index.html#why-targets",
-    "href": "posts/2026-11-21-targetfy/index.html#why-targets",
-    "title": "targetfy: turn your R scripts into a {targets} pipeline",
-    "section": "Why {targets}?",
-    "text": "Why {targets}?\nIf you haven’t used it: {targets} turns your analysis into a graph of steps, the targets, and remembers each step’s result. When you change something, tar_make() reruns only the steps that depend on the change and skips the rest. A model that takes an hour doesn’t refit because you changed a plot’s title."
-  },
-  {
-    "objectID": "posts/2026-11-21-targetfy/index.html#a-small-example",
-    "href": "posts/2026-11-21-targetfy/index.html#a-small-example",
-    "title": "targetfy: turn your R scripts into a {targets} pipeline",
-    "section": "A small example",
-    "text": "A small example\nHere’s a typical script:\nrm(list = ls())\nsetwd(\"C:/my/project\")\nlibrary(stats)\ndf &lt;- read.csv(\"data/sales.csv\")\ndf &lt;- df[df$year &gt; 2020, ]\ndf$rev &lt;- log(df$rev)\nmodel &lt;- lm(rev ~ region, df)\nprint(summary(model))\nmodel_summary &lt;- summary(model)$coefficients\ndir.create(\"out\", showWarnings = FALSE)\nwrite.csv(model_summary, \"out/coefs.csv\")\nAsk Claude Code to “targetify analysis.R”, or type /targetfy, and you get a _targets.R:\nlibrary(targets)\nlibrary(tarchetypes)\ntar_source(\"R\")\ntar_option_set(packages = c(\"stats\"))\nlist(\n  tar_file_read(sales, \"data/sales.csv\", read = read.csv(!!.x)),\n  tar_target(sales_clean, clean_sales(sales)),\n  tar_target(model, fit_model(sales_clean)),\n  tar_target(model_summary, summarise_model(model)),\n  tar_file(coefs_file, write_coefs(model_summary, \"out/coefs.csv\"))\n)\nand the functions behind it, in R/analysis_functions.R:\nclean_sales &lt;- function(sales) {\n  sales &lt;- sales[sales$year &gt; 2020, ]\n  sales$rev &lt;- log(sales$rev)\n  sales\n}\n\nfit_model &lt;- function(sales_clean) lm(rev ~ region, sales_clean)\n\nsummarise_model &lt;- function(model) summary(model)$coefficients\n\nwrite_coefs &lt;- function(model_summary, path) {\n  dir.create(dirname(path), showWarnings = FALSE)\n  write.csv(model_summary, path)\n  path\n}\nA few things happened along the way:\n\nThe three lines that build and clean df became one step, sales_clean. A step is a meaningful object (a dataset, a model, a summary, a file), not every assignment.\nSteps got names that say what they hold (sales_clean, not df), and their functions got verbs (clean_sales()).\nThe input CSV is tracked, so editing data/sales.csv reruns everything downstream. The output CSV is tracked as a file too.\nrm(list = ls()), setwd() and print() were dropped: they don’t belong in a pipeline. Each dropped line is listed, with the reason, in a report."
-  },
-  {
-    "objectID": "posts/2026-11-21-targetfy/index.html#it-checks-its-own-work",
-    "href": "posts/2026-11-21-targetfy/index.html#it-checks-its-own-work",
-    "title": "targetfy: turn your R scripts into a {targets} pipeline",
-    "section": "It checks its own work",
-    "text": "It checks its own work\nThis is the part I care most about. A rewrite that looks right isn’t enough, so targetfy doesn’t decide on its own that the pipeline is correct. A bundled R script runs your original scripts and the new pipeline, each in a throwaway copy of the project, and compares the results: the final objects and the files written. The conversion is accepted only when they match. If they don’t, Claude reads what differs, fixes the pipeline and tries again.\nIt also never touches your files. Your scripts, data and renv.lock stay as they are; targetfy only adds the pipeline, the functions, and the report next to them. If you already have a _targets.R, it writes targets_analysis.R with its own store instead, so your existing pipeline’s cache is safe. And it installs nothing: if a package is missing, it tells you.\nAt the end, it runs tar_glimpse() and shows you the pipeline’s graph. This is the real one for the example above:"
-  },
-  {
-    "objectID": "posts/2026-11-21-targetfy/index.html#then-optionally-make-it-faster",
-    "href": "posts/2026-11-21-targetfy/index.html#then-optionally-make-it-faster",
-    "title": "targetfy: turn your R scripts into a {targets} pipeline",
-    "section": "Then, optionally, make it faster",
-    "text": "Then, optionally, make it faster\nOnce the pipeline passes the check, targetfy offers improvements one at a time, each tied to a specific step. You can say no to all of them:\n\nStorage formats, such as qs2 or parquet, for big objects.\nDynamic branching, when a step loops over groups, files or parameters, so each branch caches on its own.\nParallel workers with {crew}, when steps can run at the same time.\n\nEach one is checked again. If an improvement changes the results, it’s undone."
-  },
-  {
-    "objectID": "posts/2026-11-21-targetfy/index.html#try-it",
-    "href": "posts/2026-11-21-targetfy/index.html#try-it",
-    "title": "targetfy: turn your R scripts into a {targets} pipeline",
-    "section": "Try it",
-    "text": "Try it\nYou need Claude Code and R with targets, tarchetypes, callr and jsonlite. Install the skill with:\ngit clone https://github.com/Athospd/targetfy.git ~/.claude/skills/targetfy\nThen open your project in Claude Code and ask it to convert your script, or a sequence of scripts in run order (01_load.R, 02_model.R, …). When one script saves an .rds that the next one reads, that becomes a direct link between steps.\nFor now it supports plain .R files. R Markdown and Quarto documents are planned.\nIt’s new, so I’d love to hear how it does on your scripts. Issues and ideas are welcome on GitHub."
+    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#λ-lambda-shrinking-the-leaves",
+    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#λ-lambda-shrinking-the-leaves",
+    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
+    "section": "λ (lambda): shrinking the leaves",
+    "text": "λ (lambda): shrinking the leaves\nlambda goes in the denominator of both formulas, the similarity and the leaf output. As λ grows, every leaf output moves toward zero, and leaves with few residuals move faster: with λ = 1, a leaf with one residual loses half of its output, and a leaf with two loses a third.\n\nλ also lowers the gains, which means more splits fall below γ. With λ = 1:\n\nfit &lt;- fit_xgb(lambda = 1, gamma = 0, nrounds = 1)\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain)]\n\n    Tree     ID Feature Split       Gain\n   &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;      &lt;num&gt;\n1:     0    0-0    dose     5 19.4874992\n2:     0    0-1    Leaf    NA -0.9750000\n3:     0    0-2    dose    14 34.8958359\n4:     0    0-3    Leaf    NA  0.8000001\n5:     0    0-4    Leaf    NA -0.8250000\n\n\nThe gains drop from 40.33 and 60.17 to 19.49 and 34.90. The leaves, divided by 0.3, are −3.25, 2.67 and −2.75, where they were −6.5, 4 and −5.5. γ and λ work together: λ makes every split look less useful, and γ sets how useful it has to be.\nNext: part 3, gradients, hessians and classification. The code for the animations is in this post’s folder on GitHub."
   },
   {
     "objectID": "posts/2026-12-01-pdp-ice-plots/index.html",
@@ -777,39 +602,277 @@
     "text": "How I use it\nI see PDP and ICE plots as a complement, not a replacement. First I check that the model isn’t overfitted, that it’s stable over time, and that the SHAP importance makes sense. Then I use PDP and ICE to go further: is each feature moving in a sensible direction? Are there interactions I didn’t know about? Do they make sense, or do they point to a bias in how the data was collected?\nThey also give you a careful way to explain a model to someone else. You talk about the model, not about the world. For example: “in São Paulo, our score gets worse linearly with the credit card limit; in another state it follows a curve; in a third, the limit doesn’t change the score”. That’s a description of what the model does, with no causal claim, which is the kind of claim I avoid. It’s a good basis for a conversation with a colleague or a slide in a presentation, and it can show you a hole in the model.\nTo learn more, the Explanatory Model Analysis book by the DALEX authors covers ceteris paribus profiles, partial dependence and other methods."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
-    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
-    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
+    "objectID": "posts/2026-11-21-targetfy/index.html",
+    "href": "posts/2026-11-21-targetfy/index.html",
+    "title": "targetfy: turn your R scripts into a {targets} pipeline",
     "section": "",
-    "text": "This is part 2 of a series based on a slide deck I made, in Portuguese, that computes XGBoost by hand.\nPart 1 took the trees as given. Here we grow the first one. It’s fitted to the residuals of the starting prediction 0.5: −6.5, 3.5, 4.5 and −5.5 for doses 2, 8, 12 and 16."
+    "text": "I like {targets}. It made the top 4 of my 2026 package list. But most of my R code doesn’t start as a pipeline. It starts as a script, analysis.R, that I run top to bottom, and it grows. By the time I’d like caching, the work to rewrite it is enough to keep putting it off.\nSo I wrote targetfy, a skill for Claude Code that does the rewrite for me. You point it at your scripts and it writes the equivalent {targets} pipeline. This is the first post about it, so here’s what it does and how to try it."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#similarity-how-well-a-group-of-residuals-agrees",
-    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#similarity-how-well-a-group-of-residuals-agrees",
-    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
-    "section": "Similarity: how well a group of residuals agrees",
-    "text": "Similarity: how well a group of residuals agrees\nXGBoost scores a group of residuals with a similarity score:\n\\[\n\\text{similarity} = \\frac{(\\text{sum of residuals})^2}{\\text{number of residuals} + \\lambda}\n\\]\nResiduals with the same sign add up, and the score is high. Residuals with opposite signs cancel out, and the score is low. For now λ = 0. With all four residuals in one group:\n\\[\n\\frac{(-6.5 + 3.5 + 4.5 - 5.5)^2}{4} = \\frac{(-4)^2}{4} = 4\n\\]\nThat’s low: the residuals cancel out, so one number can’t describe them."
+    "objectID": "posts/2026-11-21-targetfy/index.html#why-targets",
+    "href": "posts/2026-11-21-targetfy/index.html#why-targets",
+    "title": "targetfy: turn your R scripts into a {targets} pipeline",
+    "section": "Why {targets}?",
+    "text": "Why {targets}?\nIf you haven’t used it: {targets} turns your analysis into a graph of steps, the targets, and remembers each step’s result. When you change something, tar_make() reruns only the steps that depend on the change and skips the rest. A model that takes an hour doesn’t refit because you changed a plot’s title."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#gain-is-a-split-worth-it",
-    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#gain-is-a-split-worth-it",
-    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
-    "section": "Gain: is a split worth it?",
-    "text": "Gain: is a split worth it?\nA split divides a group in two. Its gain is how much the similarity improves:\n\\[\n\\text{gain} = \\text{similarity}_\\text{left} + \\text{similarity}_\\text{right} - \\text{similarity}_\\text{parent}\n\\]\nXGBoost tries every threshold between two neighbouring doses, keeps the split with the highest gain and repeats inside each side until it reaches max_depth:\n\n\n\n\nnode\nsplit\ngain\n\n\n\n\nroot\ndose &lt; 5\n40.33\n\n\nroot\ndose &lt; 10\n1.00\n\n\nroot\ndose &lt; 14\n27.00\n\n\nright node\ndose &lt; 10\n10.67\n\n\nright node\ndose &lt; 14\n60.17\n\n\n\nThe search is greedy: it picks the best split at each node and never goes back. Each leaf then outputs the mean residual of its doses: −6.5, 4 and −5.5. With λ the formula becomes sum of residuals / (number of residuals + λ). Part 3 shows where both formulas come from."
+    "objectID": "posts/2026-11-21-targetfy/index.html#a-small-example",
+    "href": "posts/2026-11-21-targetfy/index.html#a-small-example",
+    "title": "targetfy: turn your R scripts into a {targets} pipeline",
+    "section": "A small example",
+    "text": "A small example\nHere’s a typical script:\nrm(list = ls())\nsetwd(\"C:/my/project\")\nlibrary(stats)\ndf &lt;- read.csv(\"data/sales.csv\")\ndf &lt;- df[df$year &gt; 2020, ]\ndf$rev &lt;- log(df$rev)\nmodel &lt;- lm(rev ~ region, df)\nprint(summary(model))\nmodel_summary &lt;- summary(model)$coefficients\ndir.create(\"out\", showWarnings = FALSE)\nwrite.csv(model_summary, \"out/coefs.csv\")\nAsk Claude Code to “targetify analysis.R”, or type /targetfy, and you get a _targets.R:\nlibrary(targets)\nlibrary(tarchetypes)\ntar_source(\"R\")\ntar_option_set(packages = c(\"stats\"))\nlist(\n  tar_file_read(sales, \"data/sales.csv\", read = read.csv(!!.x)),\n  tar_target(sales_clean, clean_sales(sales)),\n  tar_target(model, fit_model(sales_clean)),\n  tar_target(model_summary, summarise_model(model)),\n  tar_file(coefs_file, write_coefs(model_summary, \"out/coefs.csv\"))\n)\nand the functions behind it, in R/analysis_functions.R:\nclean_sales &lt;- function(sales) {\n  sales &lt;- sales[sales$year &gt; 2020, ]\n  sales$rev &lt;- log(sales$rev)\n  sales\n}\n\nfit_model &lt;- function(sales_clean) lm(rev ~ region, sales_clean)\n\nsummarise_model &lt;- function(model) summary(model)$coefficients\n\nwrite_coefs &lt;- function(model_summary, path) {\n  dir.create(dirname(path), showWarnings = FALSE)\n  write.csv(model_summary, path)\n  path\n}\nA few things happened along the way:\n\nThe three lines that build and clean df became one step, sales_clean. A step is a meaningful object (a dataset, a model, a summary, a file), not every assignment.\nSteps got names that say what they hold (sales_clean, not df), and their functions got verbs (clean_sales()).\nThe input CSV is tracked, so editing data/sales.csv reruns everything downstream. The output CSV is tracked as a file too.\nrm(list = ls()), setwd() and print() were dropped: they don’t belong in a pipeline. Each dropped line is listed, with the reason, in a report."
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#γ-gamma-pruning-splits-that-dont-gain-enough",
-    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#γ-gamma-pruning-splits-that-dont-gain-enough",
-    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
-    "section": "γ (gamma): pruning splits that don’t gain enough",
-    "text": "γ (gamma): pruning splits that don’t gain enough\ngamma is the minimum gain a split needs. After the tree is grown, XGBoost goes back from the bottom up and removes every split with gain − γ &lt; 0. It stops at the first split it keeps, so a weak split survives when a stronger split below it survives.\n\n\nγ = 45: the root’s gain (40.33) is below γ, but its child (60.17) is above, so both stay.\nγ above 60.17: the child goes, then the root has only leaves below it and its gain is below γ, so it goes too. The tree becomes a single leaf, the mean of all residuals: −1.\n\nFor a whole model, here are the two trees from part 1 with gamma = 50. The first tree keeps both splits, as above. The second tree’s gains are 19.76 and 29.48, both below 50, so it becomes a single leaf: the mean of its residuals, (−4.55 + 2.3 + 3.3 − 3.85) / 4 = −0.7, times 0.3:\n\nlibrary(xgboost)\n\nd &lt;- data.frame(dose = c(2, 8, 12, 16), y = c(-6, 4, 5, -5))\ndtrain &lt;- xgb.DMatrix(as.matrix(d[\"dose\"]), label = d$y)\n\nfit_xgb &lt;- function(lambda, gamma, nrounds) {\n  xgb.train(\n    params = list(\n      objective = \"reg:squarederror\", base_score = 0.5, eta = 0.3,\n      max_depth = 2, lambda = lambda, gamma = gamma, tree_method = \"exact\"\n    ),\n    data = dtrain,\n    nrounds = nrounds\n  )\n}\n\nfit &lt;- fit_xgb(lambda = 0, gamma = 50, nrounds = 2)\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain)]\n\n    Tree     ID Feature Split     Gain\n   &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;    &lt;num&gt;\n1:     0    0-0    dose     5 40.33333\n2:     0    0-1    Leaf    NA -1.95000\n3:     0    0-2    dose    14 60.16667\n4:     0    0-3    Leaf    NA  1.20000\n5:     0    0-4    Leaf    NA -1.65000\n6:     1    1-0    Leaf    NA -0.21000\n\npredict(fit, dtrain)\n\n[1] -1.66  1.49  1.49 -1.36\n\n\nThe xgboost paper writes the gain with a factor of ½. The R package reports the gain without it and compares that number with γ, and so do the numbers in this post. You can see it above: with the ½, the 60.17 split would be 30.08 and γ = 50 would prune it."
+    "objectID": "posts/2026-11-21-targetfy/index.html#it-checks-its-own-work",
+    "href": "posts/2026-11-21-targetfy/index.html#it-checks-its-own-work",
+    "title": "targetfy: turn your R scripts into a {targets} pipeline",
+    "section": "It checks its own work",
+    "text": "It checks its own work\nThis is the part I care most about. A rewrite that looks right isn’t enough, so targetfy doesn’t decide on its own that the pipeline is correct. A bundled R script runs your original scripts and the new pipeline, each in a throwaway copy of the project, and compares the results: the final objects and the files written. The conversion is accepted only when they match. If they don’t, Claude reads what differs, fixes the pipeline and tries again.\nIt also never touches your files. Your scripts, data and renv.lock stay as they are; targetfy only adds the pipeline, the functions, and the report next to them. If you already have a _targets.R, it writes targets_analysis.R with its own store instead, so your existing pipeline’s cache is safe. And it installs nothing: if a package is missing, it tells you.\nAt the end, it runs tar_glimpse() and shows you the pipeline’s graph. This is the real one for the example above:"
   },
   {
-    "objectID": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#λ-lambda-shrinking-the-leaves",
-    "href": "posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html#λ-lambda-shrinking-the-leaves",
-    "title": "XGBoost by hand, part 2: how one tree is grown and pruned",
-    "section": "λ (lambda): shrinking the leaves",
-    "text": "λ (lambda): shrinking the leaves\nlambda goes in the denominator of both formulas, the similarity and the leaf output. As λ grows, every leaf output moves toward zero, and leaves with few residuals move faster: with λ = 1, a leaf with one residual loses half of its output, and a leaf with two loses a third.\n\nλ also lowers the gains, which means more splits fall below γ. With λ = 1:\n\nfit &lt;- fit_xgb(lambda = 1, gamma = 0, nrounds = 1)\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain)]\n\n    Tree     ID Feature Split       Gain\n   &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;      &lt;num&gt;\n1:     0    0-0    dose     5 19.4874992\n2:     0    0-1    Leaf    NA -0.9750000\n3:     0    0-2    dose    14 34.8958359\n4:     0    0-3    Leaf    NA  0.8000001\n5:     0    0-4    Leaf    NA -0.8250000\n\n\nThe gains drop from 40.33 and 60.17 to 19.49 and 34.90. The leaves, divided by 0.3, are −3.25, 2.67 and −2.75, where they were −6.5, 4 and −5.5. γ and λ work together: λ makes every split look less useful, and γ sets how useful it has to be.\nNext: part 3, gradients, hessians and classification. The code for the animations is in this post’s folder on GitHub."
+    "objectID": "posts/2026-11-21-targetfy/index.html#then-optionally-make-it-faster",
+    "href": "posts/2026-11-21-targetfy/index.html#then-optionally-make-it-faster",
+    "title": "targetfy: turn your R scripts into a {targets} pipeline",
+    "section": "Then, optionally, make it faster",
+    "text": "Then, optionally, make it faster\nOnce the pipeline passes the check, targetfy offers improvements one at a time, each tied to a specific step. You can say no to all of them:\n\nStorage formats, such as qs2 or parquet, for big objects.\nDynamic branching, when a step loops over groups, files or parameters, so each branch caches on its own.\nParallel workers with {crew}, when steps can run at the same time.\n\nEach one is checked again. If an improvement changes the results, it’s undone."
+  },
+  {
+    "objectID": "posts/2026-11-21-targetfy/index.html#try-it",
+    "href": "posts/2026-11-21-targetfy/index.html#try-it",
+    "title": "targetfy: turn your R scripts into a {targets} pipeline",
+    "section": "Try it",
+    "text": "Try it\nYou need Claude Code and R with targets, tarchetypes, callr and jsonlite. Install the skill with:\ngit clone https://github.com/Athospd/targetfy.git ~/.claude/skills/targetfy\nThen open your project in Claude Code and ask it to convert your script, or a sequence of scripts in run order (01_load.R, 02_model.R, …). When one script saves an .rds that the next one reads, that becomes a direct link between steps.\nFor now it supports plain .R files. R Markdown and Quarto documents are planned.\nIt’s new, so I’d love to hear how it does on your scripts. Issues and ideas are welcome on GitHub."
+  },
+  {
+    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html",
+    "href": "posts/2026-11-17-parquet-sql-from-r/index.html",
+    "title": "Querying Parquet with SQL from R, no warehouse needed",
+    "section": "",
+    "text": "A lot of data engineering work is just moving tables around and aggregating them. You don’t always need a cluster for that. DuckDB is an in-process analytical database that reads Parquet directly, and with dbplyr you can write dplyr code that gets translated to SQL.\nlibrary(DBI)\nlibrary(dplyr)\nlibrary(dbplyr)\n\ncon &lt;- dbConnect(duckdb::duckdb())"
+  },
+  {
+    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
+    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#create-some-raw-data-as-parquet",
+    "title": "Querying Parquet with SQL from R, no warehouse needed",
+    "section": "Create some “raw” data as Parquet",
+    "text": "Create some “raw” data as Parquet\n\nset.seed(42)\ntransactions &lt;- data.frame(\n  id       = 1:10000,\n  customer = sample(sprintf(\"C%03d\", 1:200), 10000, replace = TRUE),\n  amount   = round(rexp(10000, 1 / 80), 2),\n  day      = as.Date(\"2026-01-01\") + sample(0:89, 10000, replace = TRUE)\n)\n\npath &lt;- tempfile(fileext = \".parquet\")\nduckdb::duckdb_register(con, \"tx_df\", transactions)\ndbExecute(con, sprintf(\"COPY tx_df TO '%s' (FORMAT PARQUET)\", path))\n\n[1] 10000"
+  },
+  {
+    "objectID": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
+    "href": "posts/2026-11-17-parquet-sql-from-r/index.html#query-the-file-lazily-with-dplyr",
+    "title": "Querying Parquet with SQL from R, no warehouse needed",
+    "section": "Query the file lazily with dplyr",
+    "text": "Query the file lazily with dplyr\ntbl() points at the parquet file, nothing is loaded into R yet.\n\ntx &lt;- tbl(con, sql(sprintf(\"SELECT * FROM read_parquet('%s')\", path)))\n\nmonthly &lt;- tx |&gt;\n  mutate(month = date_trunc(\"month\", day)) |&gt;\n  group_by(month) |&gt;\n  summarise(\n    n_tx      = n(),\n    customers = n_distinct(customer),\n    revenue   = sum(amount, na.rm = TRUE)\n  ) |&gt;\n  arrange(month)\n\nThis is the SQL dbplyr generated:\n\nshow_query(monthly)\n\n&lt;SQL&gt;\nSELECT\n  \"month\",\n  COUNT(*) AS n_tx,\n  COUNT(DISTINCT row(customer)) AS customers,\n  SUM(amount) AS revenue\nFROM (\n  SELECT q01.*, date_trunc('month', \"day\") AS \"month\"\n  FROM (SELECT * FROM read_parquet('C:\\Users\\ap_da\\AppData\\Local\\Temp\\RtmpmYMvdD\\file14b686d74f70.parquet')) q01\n) q01\nGROUP BY \"month\"\nORDER BY \"month\"\n\n\nAnd only now do we pull the (small) result into R:\n\ncollect(monthly)\n\n# A tibble: 3 × 4\n  month                n_tx customers revenue\n  &lt;dttm&gt;              &lt;dbl&gt;     &lt;dbl&gt;   &lt;dbl&gt;\n1 2026-01-01 00:00:00  3467       200 283743.\n2 2026-02-01 00:00:00  3118       200 248429.\n3 2026-03-01 00:00:00  3415       200 275635.\n\n\nThe same pattern scales up: swap DuckDB for Spark (sparklyr) or Databricks SQL and the dplyr code stays the same."
+  },
+  {
+    "objectID": "blog.html",
+    "href": "blog.html",
+    "title": "Blog",
+    "section": "",
+    "text": "Order By\n      Default\n      \n        Date - Oldest\n      \n      \n        Date - Newest\n      \n      \n        Title\n      \n    \n  \n    \n      \n      \n    \n\n\n\n\n\n\n\n\n\n\nA credit policy matrix is a low-resolution model\n\n\n\ncredit\n\nmachine learning\n\nstatistics\n\nr\n\n\n\n\nA matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors.\n\n\n\n\n\n\nDec 6, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 1: a sum of small trees\n\n\n\nmachine learning\n\nxgboost\n\nconcepts\n\nr\n\nanimation\n\n\n\n\nXGBoost on four data points, one round at a time: start from 0.5, fit a tree to the residuals, shrink it, add it. Animated, and checked against the real xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 2: how one tree is grown and pruned\n\n\n\nmachine learning\n\nxgboost\n\nconcepts\n\nr\n\nanimation\n\n\n\n\nSimilarity scores, gain, the greedy split search, pruning with gamma and shrinking with lambda, animated on four data points and checked against xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 3: gradients, hessians and classification\n\n\n\nmachine learning\n\nxgboost\n\nconcepts\n\nr\n\nanimation\n\n\n\n\nWhere the similarity and leaf formulas come from (a second-order Taylor expansion), the same algorithm on a 0/1 target, a min_child_weight trap, and the remaining hyperparameters.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nPDP and ICE plots: how does the model use a feature?\n\n\n\nmachine learning\n\ninterpretability\n\nxgboost\n\ntidymodels\n\nr\n\n\n\n\nSHAP ranks the features. Partial dependence (PDP) and ICE plots show how the predictions move when one feature changes, and ICE curves can reveal interactions.\n\n\n\n\n\n\nDec 1, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetsboard 0.1.0: a live view of your {targets} pipeline\n\n\n\nr\n\ntargets\n\nreproducibility\n\nmlops\n\npackages\n\n\n\n\nAn introductory look at targetsboard 0.1.0: follow pipeline runs, inspect target status and values, and debug problems while keeping your targets workflow in R.\n\n\n\n\n\n\nNov 22, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\ntargetfy: turn your R scripts into a {targets} pipeline\n\n\n\nr\n\ntargets\n\nclaude code\n\nai\n\n\n\n\nA Claude Code skill that converts existing R scripts into an equivalent {targets} pipeline, and checks that both give the same results.\n\n\n\n\n\n\nNov 21, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{targetsboard}: a Shiny + React board for {targets} pipelines\n\n\n\nr\n\ntargets\n\nshiny\n\nreactR\n\nmlops\n\npackages\n\n\n\n\nAn experimental alternative to targets::tar_watch() to monitor and (perhaps one day) control targets’ DAGs from the UI.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nDropping highly correlated features can throw away the signal\n\n\n\nmachine learning\n\nfeature selection\n\nlightgbm\n\ntidymodels\n\nr\n\n\n\n\nA LightGBM simulation where two features with correlation 0.99 carry the signal together, and removing one of them drops the AUROC from about 0.65 to 0.54.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWinding a cosine around a circle: the Fourier transform in a GIF\n\n\n\nconcepts\n\nr\n\nfourier transform\n\nanimation\n\n\n\n\nAn R animation, inspired by 3Blue1Brown, that wraps cos(20t) around the complex plane and tracks its centre of mass as the winding frequency changes.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nGentle introduction to the learning rate parameter\n\n\n\nconcepts\n\ndeep learning\n\ntorch\n\nr\n\noptimization\n\n\n\n\nThree copies of the same model, fitted by gradient descent with three different learning rates: too low, too high and just right.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science, 2026 edition\n\n\n\ntop 10\n\npackages\n\nr\n\n\n\n\nNine years after my first top 10, an updated list: tidymodels, Quarto, targets and torch move in, and dplyr and tidyr join the rest of the tidyverse.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nUntuned vs tuned xgboost, one tree at a time\n\n\n\nmachine learning\n\nxgboost\n\ntidymodels\n\nr\n\nanimation\n\n\n\n\nThe same xgboost model fitted to a noisy sine twice, with default and with tuned hyperparameters, animated one boosting round at a time.\n\n\n\n\n\n\nNov 20, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nQuerying Parquet with SQL from R, no warehouse needed\n\n\n\nr\n\nduckdb\n\nsql\n\nparquet\n\n\n\n\nDuckDB + dbplyr: write dplyr, run SQL, read parquet. All in-process.\n\n\n\n\n\n\nNov 17, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nNeural Style Transfer with Torch\n\n\n\nanalysis\n\nconcepts\n\ntutorials\n\ndeep learning\n\ntorch\n\nneural style transfer\n\nmodeling\n\n\n\n\nNeural Style Transfer is one of the most fun techniques in deep learning. This post shows how to implement an NST network with torch.\n\n\n\n\n\n\nFeb 22, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nSimple audio classification with torch\n\n\n\ntorch\n\nr\n\naudio processing\n\n\n\n\nThis article translates Daniel Falbel’s post on “Simple Audio Classification” from TensorFlow/Keras to torch/torchaudio.\n\n\n\n\n\n\nFeb 4, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\n{tabulizer}: PDF table to data.frame in seconds\n\n\n\ntutorials\n\ndata cleaning\n\npdf\n\ntabulizer\n\npdftools\n\n\n\n\nHow to easily extract a table from a PDF with the tabulizer::extract_tables() function\n\n\n\n\n\n\nJan 8, 2021\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost predictions straight from SQL\n\n\n\ntutorials\n\nsql\n\nxgboost\n\nmachine learning\n\n\n\n\nBuild an XGBoost in R and have SQL generate the predictions with one line of code using {tidypredict}.\n\n\n\n\n\n\nAug 29, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nBechdel: Movies and Sexism\n\n\n\nanalysis\n\nggplot2\n\ntidyverse\n\napi\n\nimdb\n\n\n\n\nThe Bechdel test checks whether a movie meets a simple condition: two (named) women talk to each other about something other than a man. There is a database of movies rated by the Bechdel index, and we analyzed it.\n\n\n\n\n\n\nJun 9, 2020\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nData Challenge - Image recovery\n\n\n\nannouncements\n\napp\n\npackages\n\n\n\n\nIn the second edition of the Data Challenge we’ll try to recover the color of an image using regression and decision tree models.\n\n\n\n\n\n\nAug 9, 2018\n\n\nAthos Damiani, Daniel Falbel, Bruna Wundervald\n\n\n\n\n\n\n\n\n\n\n\n\nAre tree-based models immune to multicollinearity?\n\n\n\nconcepts\n\nmachine learning\n\nrandom forest\n\nmulticollinearity\n\n\n\n\nTree-based models like decision trees, random forest, ligthGBM and xgboost are known, among other qualities, for their robustness to multicollinearity. This post shows that this is not entirely true.\n\n\n\n\n\n\nMay 22, 2018\n\n\nAthos Damiani, Julio Trecenti\n\n\n\n\n\n\n\n\n\n\n\n\nBring it on - Guess The Correlation Kaggle Competition\n\n\n\nannouncements\n\nkaggle\n\ndeep learning\n\n\n\n\nWe created a Kaggle competition to teach the machine to guess the correlation of a scatterplot. Challenge on!\n\n\n\n\n\n\nMar 29, 2018\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nHow to make R tell you on telegram that bitcoin is cheap\n\n\n\ntutorials\n\ntelegram\n\nbitcoin\n\n\n\n\nA fun project to make R send a message to your phone via Telegram when the price of bitcoin goes up or down a lot!\n\n\n\n\n\n\nAug 19, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLogistic Regression in: the world’s smallest deep learning\n\n\n\nconcepts\n\ndeep learning\n\nneural networks\n\nlogistic regression\n\nkeras\n\nglm\n\n\n\n\nDeep learning is big news, but there are many myths around it that end up scaring away people who could benefit from it and contribute to the data analyst community. This post aims to open the black box a little to bust some of these fables.\n\n\n\n\n\n\nJul 29, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nWoE in R with tidywoe\n\n\n\ntutorials\n\nwoe\n\n\n\n\nWoE (weight of evidence) is a tool widely used in logistic regression applications, mainly in credit scoring. The tidywoe package offers a simple interface to make this task easier.\n\n\n\n\n\n\nJul 6, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nPrincipal Components: Intuition\n\n\n\nconcepts\n\npca\n\nprincipal components\n\nplotly\n\n\n\n\nA simple graphical illustration to give some intuition about what a Principal Component Analysis does.\n\n\n\n\n\n\nJun 24, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nLollapalooza according to Spotify\n\n\n\nanalysis\n\nspotify\n\nlollapalooza\n\napi\n\n\n\n\nWeb scraping the Lollapalooza São Paulo 2017 schedule and joining it with band popularity from the Spotify API, in R.\n\n\n\n\n\n\nMar 27, 2017\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nTop 10 packages for data science\n\n\n\ntop 10\n\npackages\n\n\n\n\nMy 2017 top 10 of the R packages that changed how data science is done in R, from purrr to the magrittr pipe.\n\n\n\n\n\n\nFeb 21, 2017\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items"
+  },
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Athos Damiani",
+    "section": "",
+    "text": "nrounds = 01\nnrounds = 02\nnrounds = 03\nnrounds = 04\nnrounds = 05\nnrounds = 06\nnrounds = 07\nnrounds = 08\nnrounds = 09\nnrounds = 10\nnrounds = 11\nnrounds = 12\nnrounds = 13\nnrounds = 14\nnrounds = 15\nnrounds = 16\nnrounds = 17\nnrounds = 18\nnrounds = 19\nnrounds = 20\nnrounds = 21\nnrounds = 22\nnrounds = 23\nnrounds = 24\nnrounds = 25\nnrounds = 26\nnrounds = 27\nnrounds = 28\nnrounds = 29\nnrounds = 30\n\n\n\n\n\nData Scientist · Statistics · ML · Data Engineering\nI build ML models and shiny apps, the pipelines that feed them and the infrastructure to run them in production. 13+ years in finance, regulation and fraud prevention.\n\nPreviously at Nubank Bank of England Serasa Experian Itaú\n\n\nResume Projects  GitHub  LinkedIn  Email"
+  },
+  {
+    "objectID": "index.html#stack",
+    "href": "index.html#stack",
+    "title": "Athos Damiani",
+    "section": "Stack",
+    "text": "Stack\n\nPython R SQL Spark PySpark Databricks MLflow AI Torch PyTorch Scala Docker Git Bash Shiny Posit Connect"
+  },
+  {
+    "objectID": "index.html#what-i-do",
+    "href": "index.html#what-i-do",
+    "title": "Athos Damiani",
+    "section": "What I do",
+    "text": "What I do\n\n\nCredit & fraud models\nRisk, lending and fraud models, from first fit to monitoring.\nNubank Itaú Serasa Experian ClearSale\n\n\nML in production\nDeploy and monitor on Databricks. Wrote XGBoost-to-SQL scoring for tidypredict.\nDatabricks tidypredict\n\n\nData pipelines\nTested, version-controlled batch pipelines.\nSpark PySpark SQL R\n\n\nData products\nInternal tools and dashboards for client teams.\nBank of England Global pharma Shiny"
+  },
+  {
+    "objectID": "index.html#background",
+    "href": "index.html#background",
+    "title": "Athos Damiani",
+    "section": "Background",
+    "text": "Background\n\n\nB.Sc. Statistics\nUniversity of São Paulo\n\n\nCo-founder, Curso-R\nR training in Brazil\n\n\n~10K followers\nWriting about data on LinkedIn\n\n\n\n\n“One of the most brilliant data scientists I’ve ever worked with … curious, analytical, committed, hands-on.” — Carlos Abdalad, LinkedIn recommendation"
+  },
+  {
+    "objectID": "index.html#latest-posts",
+    "href": "index.html#latest-posts",
+    "title": "Athos Damiani",
+    "section": "Latest posts",
+    "text": "Latest posts\n\n\n\n\n\n\n\n\n\n\nA credit policy matrix is a low-resolution model\n\n\n\nA matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors.\n\n\n\n\n\n\nDec 6, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 1: a sum of small trees\n\n\n\nXGBoost on four data points, one round at a time: start from 0.5, fit a tree to the residuals, shrink it, add it. Animated, and checked against the real xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\n\n\n\n\n\n\n\nXGBoost by hand, part 2: how one tree is grown and pruned\n\n\n\nSimilarity scores, gain, the greedy split search, pruning with gamma and shrinking with lambda, animated on four data points and checked against xgboost.\n\n\n\n\n\n\nDec 3, 2026\n\n\nAthos Damiani\n\n\n\n\n\nNo matching items\n\nSee all posts →"
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html",
+    "href": "posts/2026-11-20-targetsboard/index.html",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "",
+    "text": "This weekend’s project was {targetsboard}, an alternative Shiny + React UI to monitor and (perhaps one day) control {targets}’ DAGs. For those familiar with {targets}, it serves as an alternative to the default tar_watch().\nI absolutely LOVE the {targets} package, and I mostly did this project for fun (and it was indeed fun!). However, it will take some time to make it minimally viable, so I’m publishing it with the hope of finding skilled folks to help take the idea and develop a proper version."
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#the-idea",
+    "href": "posts/2026-11-20-targetsboard/index.html#the-idea",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "The idea",
+    "text": "The idea\nThe main concept of this project is to propose a data orchestration tool designed with Data Scientists in mind, emphasizing reproducibility, reporting, and a robust feedback loop. It would be fantastic to have an Airflow-grade tool centered on Data Science!\nAnd honestly, I believe that R has what it takes to be a leading force in this area. R has the potential to be an enterprise-ready, first-class citizen in MLOps. Packages like {targets}, {shiny}, {reactR}, {tidyverse}, {quarto}, {vetiver}, {sparklyr}, {dbplyr}, etc., are simply AMAZING!"
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
+    "href": "posts/2026-11-20-targetsboard/index.html#how-to-try-it",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "How to try it",
+    "text": "How to try it\nThe package is at an ultra-early, experimental stage. Install the development version from GitHub:\nremotes::install_github(\"Athospd/targetsboard\")\nIn your normal, day-to-day targets workflow, launch the board with tar_board(). It runs in the background and is served at localhost:9999:\nlibrary(targetsboard)\n\n# launch the app\napp &lt;- tar_board()\n\n# go to localhost:9999 where the board is being served\nbrowseURL(\"http://localhost:9999\")\n\n# you can check it is alive, running on background\napp$is_alive()\nIt keeps track of your targets’ metadata just like tar_watch() would. Run your pipeline as usual and watch the DAG update:\ntar_make()\nWhen you are done, shut the app down:\napp$kill()"
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
+    "href": "posts/2026-11-20-targetsboard/index.html#packages-to-put-under-your-radar",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "Packages to put under your radar",
+    "text": "Packages to put under your radar\n\n{targets}: amazing data orchestration with a focus on data science.\n{reactR}: a powerful templating toolkit to connect R with React components (I used the reactflow React lib as the DAG interface).\n{shiny}: now also available for Python, a rich web app framework, awesome for us mortal data scientists."
+  },
+  {
+    "objectID": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
+    "href": "posts/2026-11-20-targetsboard/index.html#lets-discuss-it",
+    "title": "{targetsboard}: a Shiny + React board for {targets} pipelines",
+    "section": "Let’s discuss it!",
+    "text": "Let’s discuss it!\nWhat orchestration tools do you know that are already DS-friendly? What data orchestration tool do you like the most? What are your thoughts on my beloved R in the MLOps field? Please let me know.\nCode: https://github.com/Athospd/targetsboard"
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "",
+    "text": "A {targets} pipeline makes an analysis easier to reproduce: each target is a named step, dependencies form a graph, and cached results let tar_make() focus work where it is needed. But when a pipeline is running, it can still be useful to see its state, understand what changed, and trace a warning or error back to the code that produced it.\nThat is the problem I wanted to explore with targetsboard, a graphical companion for authors of {targets} pipelines. I have released its first version, v0.1.0. This post is a short introduction for researchers, data scientists and data engineers who already use targets or are curious about making analytical workflows easier to inspect and operate.\nThe package is still experimental and at an early stage. The board is intended to help you understand a pipeline while working on it; it does not replace the pipeline script, the store, version control, or the decisions that make an analysis reproducible."
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#what-the-board-shows",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "What the board shows",
+    "text": "What the board shows\ntargetsboard draws the pipeline as a directed graph. Nodes show whether targets are up to date, outdated, running or in error. Focus a target to see its place in the dependency graph and preview its value. The board also surfaces warnings and errors, with supporting information such as a traceback and code you can use to reproduce or debug a target.\n\n\n\ntargetsboard while a pipeline is running: target statuses are visible in the graph, and the selected problem shows its error, traceback and reproducible code in the side pane.\n\n\nThis view connects a few familiar reproducibility and MLOps concerns to the work of an R analysis: lineage is visible in the dependency graph, run status is visible as work progresses, and debugging context is attached to the target that needs attention. The graph is a way to inspect the pipeline, not a substitute for recording code, data inputs and environment details in your project."
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#try-it-with-an-existing-project",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "Try it with an existing project",
+    "text": "Try it with an existing project\nInstall the released package from GitHub:\nremotes::install_github(\"Athospd/targetsboard@v0.1.0\")\nOpen an R session in a project that already has a {targets} pipeline, then start the board:\nlibrary(targetsboard)\n\napp &lt;- tar_board()\ntar_board() starts the board in a background R process and opens it in your browser. It uses the targets script and store configured for the current project, just as tar_watch() does. You can then run the pipeline from R as usual:\ntargets::tar_make()\nAs targets run, watch their statuses update on the graph. Select a node to inspect its dependencies and value. If something warns or errors, open its problem details to review the message and traceback, then use the provided code to reproduce the target or start a debug run.\nYou can also start a run from the board. Run all builds the pipeline; target menus and selection let you run or invalidate a target, or work with a group. The Problems and Log tabs collect issues and output from the latest board run. The board’s run controls include options to continue after errors or treat warnings as errors, which can help reveal multiple issues or stop at a warning with a debugging workspace.\nWhen you are finished, close the board with its power button or stop its background process from R:\napp$kill()\nThe pipeline remains defined by your targets project. targetsboard does not silently rewrite _targets.R; the controls start runs or invalidation through targets and help you inspect what happened. This keeps the project script as the place to review how the analysis is built."
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#see-it-in-action",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "See it in action",
+    "text": "See it in action\nThe short demo follows a pipeline run, changes the graph layout, previews target values, and finds, fixes and rebuilds after an error:\n\n\n\nWatch the targetsboard demo on YouTube"
+  },
+  {
+    "objectID": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
+    "href": "posts/2026-11-22-targetsboard-v0-1-0/index.html#first-release-early-project",
+    "title": "targetsboard 0.1.0: a live view of your {targets} pipeline",
+    "section": "First release, early project",
+    "text": "First release, early project\nVersion 0.1.0 turns an earlier prototype into a board for following and operating a pipeline during development. It includes graph and status views, target and group actions, problem and run logs, value previews, and debugging support. It also remembers graph layout and includes example pipelines for trying different situations.\nThis is the first release, not a claim that every workflow or large pipeline is covered. The repository describes the package as experimental and notes that performance and usability still need work. If you try it, please share issues and ideas on GitHub. The code and installation instructions are in the targetsboard repository."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "",
+    "text": "I have a slide deck, in Portuguese, that computes XGBoost by hand on a dataset of four points. This series turns it into animations. Every number in the images comes from a small implementation I wrote for the animations, and I checked each one against the xgboost R package. Each post ends with the R code that prints the same numbers."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-data",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-data",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "The data",
+    "text": "The data\nFour doses of a drug and their effect. Too little or too much is bad, so a straight line can’t fit this. Trees can.\n\n\n\ndose\ny\n\n\n\n\n2\n-6\n\n\n8\n4\n\n\n12\n5\n\n\n16\n-5"
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-model",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-model",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "The model",
+    "text": "The model\nAn XGBoost model is a starting value plus a sum of trees, each one multiplied by a small number:\n\\[\nf(x) = 0.5 + \\varepsilon \\cdot \\text{tree}_1(x) + \\varepsilon \\cdot \\text{tree}_2(x) + \\dots\n\\]\n\n0.5 is the starting prediction for everyone (base_score).\nε is the learning rate (eta). Here it’s 0.3.\neach tree is fitted to the residuals left by everything before it: y − f(x).\n\nThat’s the whole loop: compute the residuals, fit a small tree to them, shrink the tree by ε, add it to the model, repeat.\n\nThe trees here have depth 2, so each one cuts the doses into at most three groups. With squared error and no regularization, a leaf outputs the mean residual of its doses. Part 2 shows how the tree picks its cuts, and part 3 shows why the leaf output is a mean.\nAfter 20 rounds the curve goes through all four points. With four points that’s memorizing, not learning, and that’s where the regularization in part 2 comes in."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-first-two-trees-piece-by-piece",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-first-two-trees-piece-by-piece",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "The first two trees, piece by piece",
+    "text": "The first two trees, piece by piece\n\nThe prediction for dose 2 after two trees is 0.5 − 1.95 − 1.365 = −2.815. Each tree moves it 30% of the way it would like to go, and the next tree works on what is left: the residual of dose 2 goes from −6.5 to −4.55, then to −3.185."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-same-numbers-from-xgboost",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#the-same-numbers-from-xgboost",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "The same numbers from xgboost",
+    "text": "The same numbers from xgboost\nThe R package returns the same two trees. A few settings make it match the hand computation:\n\nlambda = 0, so the leaves output plain means. The default is 1.\nbase_score = 0.5. Recent versions estimate it from the data when you don’t set it (here it would be −0.5, the mean of y).\ntree_method = \"exact\" tries every threshold, as we do by hand. The default, \"hist\", groups the values into bins first.\n\n\nlibrary(xgboost)\n\nd &lt;- data.frame(dose = c(2, 8, 12, 16), y = c(-6, 4, 5, -5))\ndtrain &lt;- xgb.DMatrix(as.matrix(d[\"dose\"]), label = d$y)\n\nfit &lt;- xgb.train(\n  params = list(\n    objective = \"reg:squarederror\", base_score = 0.5, eta = 0.3,\n    max_depth = 2, lambda = 0, gamma = 0, tree_method = \"exact\"\n  ),\n  data = dtrain,\n  nrounds = 2\n)\n\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain)]\n\n     Tree     ID Feature Split     Gain\n    &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;    &lt;num&gt;\n 1:     0    0-0    dose     5 40.33333\n 2:     0    0-1    Leaf    NA -1.95000\n 3:     0    0-2    dose    14 60.16667\n 4:     0    0-3    Leaf    NA  1.20000\n 5:     0    0-4    Leaf    NA -1.65000\n 6:     1    1-0    dose     5 19.76333\n 7:     1    1-1    Leaf    NA -1.36500\n 8:     1    1-2    dose    14 29.48166\n 9:     1    1-3    Leaf    NA  0.84000\n10:     1    1-4    Leaf    NA -1.15500\n\npredict(fit, dtrain)\n\n[1] -2.815  2.540  2.540 -2.305\n\n\nIn the Leaf rows, the Gain column holds the leaf’s output, already multiplied by eta: −1.95 is 0.3 × −6.5. xgboost puts the second cut at 14, halfway between 12 and 16. The predictions are −2.815, 2.54, 2.54 and −2.305, the same as in the picture above."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#why-shrink-each-tree",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#why-shrink-each-tree",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "Why shrink each tree?",
+    "text": "Why shrink each tree?\nWithout ε, each tree would jump straight to the residuals, and noise is part of the residuals. Below are the same data, the same depth-2 trees and three learning rates. The data are 60 noisy points around a curve, and the bottom panel shows the error against the true curve (the dashed line), which in real life you’d estimate on validation data.\n\n\nε = 1 is at its best by round 3, then starts fitting the noise.\nε = 0.3 gets lower, with its best at round 14, then slowly gets worse.\nε = 0.05 needs many more trees and is still improving at round 100.\n\nA smaller learning rate needs more trees, and each tree copies less of the noise. In practice you set a small eta and pick the number of trees with early stopping on validation data. The untuned vs tuned xgboost post shows the same idea on 1,000 noisy points."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#how-the-animations-were-made",
+    "href": "posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html#how-the-animations-were-made",
+    "title": "XGBoost by hand, part 1: a sum of small trees",
+    "section": "How the animations were made",
+    "text": "How the animations were made\nThe images come from Python: an exact, one-feature version of XGBoost in about 100 lines, and matplotlib frames saved as GIFs. The code is in this post’s folder on GitHub (_xgb_core.py and _make_gifs.py). Running python _xgb_core.py checks it against the xgboost numbers in this series.\nNext: part 2, how one tree is grown and pruned."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "",
+    "text": "This is the last part of a series based on a slide deck I made, in Portuguese, that computes XGBoost by hand."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#where-the-formulas-come-from",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#where-the-formulas-come-from",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "Where the formulas come from",
+    "text": "Where the formulas come from\nPart 2 used two formulas without explaining them:\n\\[\n\\text{leaf output} = \\frac{\\sum r}{n + \\lambda} \\qquad \\text{similarity} = \\frac{(\\sum r)^2}{n + \\lambda}\n\\]\nEach new tree adds a number \\(w\\) to the prediction of every row in a leaf. The best \\(w\\) minimizes the loss of those rows, plus a penalty on \\(w\\):\n\\[\n\\sum_{i \\in \\text{leaf}} L\\big(y_i,\\ f(x_i) + w\\big) + \\tfrac{1}{2} \\lambda w^2\n\\]\nXGBoost doesn’t minimize this directly. It replaces each \\(L\\) with its second-order Taylor expansion around the current prediction. With \\(g_i\\) and \\(h_i\\), the first and second derivatives of the loss for row \\(i\\), and \\(G\\) and \\(H\\) their sums over the leaf:\n\\[\n\\sum_{i} L\\big(y_i, f(x_i)\\big) + G\\,w + \\tfrac{1}{2}(H + \\lambda)\\,w^2\n\\]\nThat’s a parabola in \\(w\\). Its minimum is at\n\\[\nw^* = -\\frac{G}{H + \\lambda}\n\\]\nand at that minimum the loss drops by \\(\\frac{1}{2}\\frac{G^2}{H + \\lambda}\\). That is the similarity score, without the ½: a split’s gain is how much more the loss drops with two leaves than with one.\n\nFor squared error, \\(L = \\frac{1}{2}(y - f)^2\\), so \\(g_i = -(y_i - f(x_i)) = -r_i\\) and \\(h_i = 1\\). Then \\(G = -\\sum r\\) and \\(H = n\\), which gives the formulas from part 2. The parabola is the loss itself, so the leaf output is the exact minimum.\nThe ½ in the loss is a convention, and xgboost’s reg:squarederror uses it. Without it, \\(g = -2r\\) and \\(h = 2\\), and the leaf becomes \\(\\frac{2 \\sum r}{2n + \\lambda}\\), the same thing with λ halved.\nFor any other loss, the parabola is only an approximation, and each tree takes one Newton step toward the minimum. That’s why XGBoost works with any loss that has a first and second derivative: you give it \\(g\\) and \\(h\\), and the tree-growing code stays the same."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#classification",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#classification",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "Classification",
+    "text": "Classification\nFor a 0/1 target, XGBoost (objective = \"binary:logistic\") works on the log-odds scale:\n\nthe model \\(f(x)\\) is a sum of trees, as before, but its output is a log-odds;\nthe probability is \\(p = 1 / (1 + e^{-f})\\);\nbase_score = 0.5 is a probability, so the starting log-odds is 0;\nthe loss is the log loss, \\(L = -[y \\log p + (1 - y) \\log(1 - p)]\\).\n\nIts derivatives with respect to \\(f\\) are \\(g = p - y\\) and \\(h = p(1 - p)\\), so the residual is still \\(y - p\\), and the formulas become\n\\[\n\\text{leaf output} = \\frac{\\sum (y - p)}{\\sum p(1 - p) + \\lambda} \\qquad \\text{similarity} = \\frac{\\left(\\sum (y - p)\\right)^2}{\\sum p(1 - p) + \\lambda}\n\\]\nSame four doses, now with y = 0, 1, 1, 0:\n\nIn round 1 every p is 0.5, so the residuals are ±0.5 and each row’s hessian is 0.25. The leaf for doses 8 and 12 outputs (0.5 + 0.5) / (0.25 + 0.25) = 2. Times 0.3 that’s 0.6 on the log-odds scale, and p goes from 0.5 to 0.646. After two trees, p is 0.256 for the zeros and 0.744 for the ones."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#a-trap-min_child_weight",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#a-trap-min_child_weight",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "A trap: min_child_weight",
+    "text": "A trap: min_child_weight\nFit those four rows with xgboost’s defaults and nothing happens: no split, and every prediction stays at 0.5.\nmin_child_weight (default 1) is not a minimum number of rows. It’s a minimum cover, the sum of the hessians in a leaf. For squared error \\(h = 1\\), so cover equals the number of rows. For log loss \\(h = p(1 - p)\\), which is at most 0.25:\n\nOur root has a cover of 4 × 0.25 = 1, so every possible leaf has less than 1, and XGBoost doesn’t split. With min_child_weight = 0, xgboost reproduces the numbers above:\n\nlibrary(xgboost)\n\nd &lt;- data.frame(dose = c(2, 8, 12, 16), y = c(0, 1, 1, 0))\ndtrain &lt;- xgb.DMatrix(as.matrix(d[\"dose\"]), label = d$y)\n\nfit_clf &lt;- function(min_child_weight) {\n  xgb.train(\n    params = list(\n      objective = \"binary:logistic\", base_score = 0.5, eta = 0.3, max_depth = 2,\n      lambda = 0, gamma = 0, min_child_weight = min_child_weight, tree_method = \"exact\"\n    ),\n    data = dtrain,\n    nrounds = 2\n  )\n}\n\npredict(fit_clf(min_child_weight = 1), dtrain)\n\n[1] 0.5 0.5 0.5 0.5\n\nfit &lt;- fit_clf(min_child_weight = 0)\nxgb.model.dt.tree(model = fit)[, .(Tree, ID, Feature, Split, Gain, Cover)]\n\n     Tree     ID Feature Split       Gain     Cover\n    &lt;int&gt; &lt;char&gt;  &lt;char&gt; &lt;num&gt;      &lt;num&gt;     &lt;num&gt;\n 1:     0    0-0    dose    14  1.3333334 1.0000000\n 2:     0    0-1    dose     5  2.6666668 0.7500000\n 3:     0    0-2    Leaf    NA -0.6000000 0.2500000\n 4:     0    0-3    Leaf    NA -0.6000000 0.2500000\n 5:     0    0-4    Leaf    NA  0.6000000 0.5000000\n 6:     1    1-0    dose    14  0.7317489 0.9151370\n 7:     1    1-1    dose     5  1.4634978 0.6863527\n 8:     1    1-2    Leaf    NA -0.4646435 0.2287842\n 9:     1    1-3    Leaf    NA -0.4646435 0.2287842\n10:     1    1-4    Leaf    NA  0.4646435 0.4575685\n\npredict(fit, dtrain)\n\n[1] 0.2564231 0.7435769 0.7435769 0.2564231\n\n\nThe Cover column is \\(\\sum p(1 - p)\\): 1 at the first root, 0.915 at the second, once p has moved away from 0.5. The leaves are ±0.6 and then ±0.465, which are ±2 and ±1.549 times 0.3. xgboost splits first at 14 instead of 5. Both have the same gain here (1.33), and the final predictions are the same.\nThis matters on real data too. With rare events, most predicted probabilities end up close to 0, each row adds almost nothing to the cover, and the default min_child_weight = 1 can need a hundred rows or more per leaf."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#two-more-hyperparameters-subsample-and-colsample",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#two-more-hyperparameters-subsample-and-colsample",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "Two more hyperparameters: subsample and colsample",
+    "text": "Two more hyperparameters: subsample and colsample\nsubsample gives each tree a random share of the rows. colsample_bytree and colsample_bynode do the same with columns, per tree or per split. Each tree sees a different part of the data, so the trees are less alike and the model depends less on a few rows or a few features."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#the-hyperparameters-from-xgboost-to-tidymodels",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#the-hyperparameters-from-xgboost-to-tidymodels",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "The hyperparameters, from xgboost to tidymodels",
+    "text": "The hyperparameters, from xgboost to tidymodels\nEvery hyperparameter in this series, with its xgboost default and its name in parsnip’s boost_tree():\n\n\n\n\n\n\n\n\n\nwhat it does\nxgboost\ndefault\nparsnip\n\n\n\n\nnumber of trees\nnrounds\n\ntrees\n\n\nlearning rate ε, multiplies each tree\neta\n0.3\nlearn_rate\n\n\nmaximum depth of each tree\nmax_depth\n6\ntree_depth\n\n\nminimum gain to keep a split, γ\ngamma\n0\nloss_reduction\n\n\npenalty in the leaf and similarity denominators, λ\nlambda\n1\nengine argument\n\n\nminimum cover (sum of hessians) per leaf\nmin_child_weight\n1\nmin_n\n\n\nshare of rows per tree\nsubsample\n1\nsample_size\n\n\nshare of columns per split\ncolsample_bynode\n1\nmtry\n\n\nstarting prediction\nbase_score\nestimated\nengine argument\n\n\n\nmtry is a number of columns, and parsnip converts it to the proportion xgboost expects (counts = TRUE in parsnip::xgb_train()). Engine arguments go in set_engine(\"xgboost\", lambda = 1)."
+  },
+  {
+    "objectID": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#what-i-left-out",
+    "href": "posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html#what-i-left-out",
+    "title": "XGBoost by hand, part 3: gradients, hessians and classification",
+    "section": "What I left out",
+    "text": "What I left out\n\ntree_method = \"hist\", the default, groups each feature into bins and only tries thresholds between bins. It’s much faster on large data.\nMissing values: each split learns a default direction for them (the Missing column in xgb.model.dt.tree()).\nalpha, an L1 penalty on the leaf outputs, next to λ’s L2.\n\nThe code for the animations is in this post’s folder on GitHub, and the XGBoost implementation it uses is in part 1’s folder."
   },
   {
     "objectID": "projects.html",

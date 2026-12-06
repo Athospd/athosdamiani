@@ -1,0 +1,256 @@
+---
+title: "A credit policy matrix is a low-resolution model"
+description: "A matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors."
+date: 2026-12-06
+author: "Athos Damiani"
+categories: ["credit", "machine learning", "statistics", "r"]
+image: thumbnail.png
+execute:
+  warning: false
+  message: false
+---
+
+![](thumbnail.png)
+
+Credit policy teams have written policies as matrices for decades. A risk score goes on one axis and a second variable, such as income, goes on the other. Each cell holds an expected value or a decision. The matrix is easy to read and easy to explain, and that's why it lasts.
+
+My point in this post is that **a policy matrix is already a machine learning model**. It takes features in and returns a prediction, and its numbers are estimated from data. It's just a model with very low resolution, 5 × 5 boxes, restricted to two features, with box edges that someone chose by hand. Seen that way, the question isn't "matrix or model?". It's "how much resolution do we want, and how many features?".
+
+Below I build a matrix the usual way, draw the same picture at full resolution with a continuous score, look at the L-shaped decision region policy teams know well, and then compare both on data neither has seen.
+
+## Data
+
+The `Credit` data from the ISLR package has 400 credit card holders. The target is `Balance`, the average card balance. `Rating` is a credit rating and plays the role of the original score. `Income` (thousands of dollars) is the second axis, and `Age` waits for later.
+
+```{r}
+library(tidyverse)
+library(rsample)
+library(yardstick)
+library(mgcv)
+library(patchwork)
+
+credit <- ISLR::Credit |>
+  as_tibble() |>
+  select(Balance, score = Rating, Income, Age)
+
+set.seed(123)
+split <- initial_split(credit, prop = 0.70)
+train <- training(split)
+test  <- testing(split)
+```
+
+Everything is fitted on the 280 training clients. The 120 test clients are used only to evaluate.
+
+## The matrix, built the usual way
+
+Cut score and income into 5 bands each at the training quintiles, cross them, and give each cell the mean balance of the training clients inside it. The outer bands are open-ended, so a new client outside the training range still lands in a cell.
+
+```{r}
+bands <- function(x, k = 5) {
+  b <- quantile(x, seq(0, 1, length.out = k + 1))
+  b[c(1, k + 1)] <- c(-Inf, Inf)
+  b
+}
+b_score  <- bands(train$score)
+b_income <- bands(train$Income)
+
+to_cells <- function(d) {
+  d |> mutate(band_score  = cut(score, b_score),
+              band_income = cut(Income, b_income))
+}
+
+matrix_policy <- to_cells(train) |>
+  summarise(expected = mean(Balance), clients = n(), .by = c(band_score, band_income))
+
+matrix_policy |>
+  arrange(band_income) |>
+  pivot_wider(id_cols = band_score, names_from = band_income, values_from = expected) |>
+  arrange(band_score) |>
+  knitr::kable(digits = 0)
+```
+
+Rows are score bands, columns are income bands. This table is a fitted model. In machine learning terms it's a regression tree with 25 leaves whose splits were fixed in advance instead of learned: the prediction is the training mean of the leaf the client falls into. Three cells are empty because no training client has the lowest score with the highest income, or the highest score with one of the two lowest incomes. A client who lands there gets no answer.
+
+## The same picture at full resolution
+
+The continuous version uses the same two features. A GAM fits one smooth curve for score and one for income, and adds them:
+
+```{r}
+strategic <- gam(Balance ~ s(score) + s(Income), data = train)
+```
+
+Now draw both models on the score × income plane, with the same colour scale. The matrix is the GAM's picture at 5 × 5 pixels.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.6
+edges <- function(b, x) { b[1] <- min(x); b[length(b)] <- max(x); b }
+e_score  <- edges(b_score, credit$score)
+e_income <- edges(b_income, credit$Income)
+
+tiles <- matrix_policy |>
+  mutate(i = as.integer(band_score), j = as.integer(band_income),
+         xmin = e_score[i], xmax = e_score[i + 1],
+         ymin = e_income[j], ymax = e_income[j + 1])
+
+grid <- expand_grid(score  = seq(min(credit$score), max(credit$score), length.out = 200),
+                    Income = seq(min(credit$Income), max(credit$Income), length.out = 200)) |>
+  mutate(expected = as.numeric(predict(strategic, newdata = pick(everything()))))
+
+balance_fill <- scale_fill_gradient2(low = "darkred", mid = "#ddddaa", high = "midnightblue",
+                                     midpoint = 600, limits = c(-300, 1700), oob = scales::squish,
+                                     name = "expected\nbalance")
+plane <- list(balance_fill, labs(x = "score (credit rating)", y = "income ($1000s)"),
+              coord_cartesian(expand = FALSE), theme_minimal())
+
+p_matrix <- ggplot(tiles) +
+  geom_rect(aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = expected),
+            colour = "white") +
+  plane + ggtitle("Policy matrix: 5 x 5 pixels")
+p_gam <- ggplot(grid, aes(score, Income, fill = expected)) +
+  geom_raster() +
+  plane + ggtitle("Strategic score: full resolution")
+
+p_matrix + p_gam + plot_layout(guides = "collect")
+```
+
+The two pictures say the same thing: balance grows with the score and, for a given score, falls with income. The matrix says it in blocks, and inside each block every client gets the same number. The bands are cut at quintiles, so they are narrow where clients are dense and very wide at the edges. The two white corners are the empty cells.
+
+## The L
+
+A policy team usually puts decisions in the cells instead of expected values. Say the rule is: when the expected balance is above 600, the client gets the lower credit limit. In the matrix, each cell gets one decision. With the continuous score, the rule is a single cutoff curve on the same plane.
+
+```{r}
+#| fig-width: 7
+#| fig-height: 5.2
+decide <- function(expected) if_else(expected > 600, "lower limit", "higher limit")
+
+test <- test |>
+  mutate(cell_expected   = to_cells(test) |>
+                             left_join(matrix_policy, by = c("band_score", "band_income")) |>
+                             pull(expected),
+         score_expected  = as.numeric(predict(strategic, newdata = test)),
+         matrix_decision = decide(cell_expected),
+         score_decision  = decide(score_expected),
+         disagree        = matrix_decision != score_decision)
+
+ggplot() +
+  geom_rect(data = tiles, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,
+                              fill = decide(expected)), colour = "white", alpha = 0.6) +
+  geom_contour(data = grid, aes(score, Income, z = expected), breaks = 600,
+               colour = "black", linewidth = 1) +
+  geom_point(data = test, aes(score, Income, shape = disagree), size = 2.4) +
+  scale_fill_manual(values = c("higher limit" = "#9ecae1", "lower limit" = "#fc9272"),
+                    name = "matrix decision") +
+  scale_shape_manual(values = c(`FALSE` = 1, `TRUE` = 19),
+                     labels = c("same decision", "policies disagree"), name = "test clients") +
+  labs(x = "score (credit rating)", y = "income ($1000s)",
+       subtitle = "black line: the strategic score's cutoff (expected balance = 600)") +
+  coord_cartesian(expand = FALSE) +
+  theme_minimal()
+```
+
+The red cells form the staircase, the L that policy teams will recognise. A high score always gets the lower limit. A middle score gets it only when income is low, and each step up in income moves the boundary one band to the right. The black line is the continuous score's version of the same rule. The staircase is a pixelated copy of the curve, and the filled points are the test clients who fall between the steps, where the two policies decide differently.
+
+Which one is right for those clients? Their actual balance tells us:
+
+```{r}
+test |>
+  filter(!is.na(matrix_decision)) |>
+  mutate(actual = decide(Balance)) |>
+  summarise(clients = n(),
+            `matrix right` = sum(matrix_decision == actual),
+            `score right`  = sum(score_decision == actual),
+            .by = disagree) |>
+  mutate(disagree = if_else(disagree, "policies disagree", "same decision")) |>
+  knitr::kable()
+```
+
+Where the two policies agree, they're right or wrong together. Only `r sum(test$disagree, na.rm = TRUE)` test clients fall between the steps, and for those the continuous score picks the decision their actual balance supports more often than the matrix does. It's a small number here, because this is a small sample with one cutoff. In a portfolio of millions, the strip between the staircase and the curve is a lot of clients.
+
+## Out of sample: the errors
+
+Back to expected values. On the test set:
+
+```{r}
+test |>
+  pivot_longer(c(cell_expected, score_expected), names_to = "policy", values_to = "pred") |>
+  mutate(policy = recode(policy, cell_expected = "matrix", score_expected = "strategic score")) |>
+  summarise(RMSE = rmse_vec(Balance, pred), MAE = mae_vec(Balance, pred),
+            R2 = rsq_vec(Balance, pred), .by = policy) |>
+  knitr::kable(digits = 2)
+```
+
+Plotted against the actual balance, the matrix's predictions sit on horizontal lines, one per cell: clients with very different balances get the same number. The continuous score follows the diagonal.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 4.5
+test |>
+  pivot_longer(c(cell_expected, score_expected), names_to = "policy", values_to = "predicted") |>
+  mutate(policy = recode(policy, cell_expected = "Policy matrix (5 x 5)",
+                         score_expected = "Strategic score (GAM)")) |>
+  ggplot(aes(Balance, predicted)) +
+  geom_abline(slope = 1, intercept = 0, colour = "red") +
+  geom_point(alpha = 0.4) +
+  facet_wrap(~policy) +
+  labs(x = "actual balance (test set)", y = "predicted balance") +
+  theme_minimal()
+```
+
+The matrix doesn't lose because it overfits. Its error on the training clients (`r round(rmse_vec(train$Balance, to_cells(train) |> left_join(matrix_policy, by = c("band_score", "band_income")) |> pull(expected)))`) is already above the continuous score's error on the test clients. It loses because of the resolution: the detail inside each box is thrown away before the model ever sees it.
+
+One split of 120 test clients could be luck, so I repeated the whole procedure, bands and cell means included, on 200 random 70/30 splits:
+
+```{r}
+evaluate <- function(split) {
+  tr <- training(split); te <- testing(split)
+  bs <- bands(tr$score); bi <- bands(tr$Income)
+  cells <- function(d) mutate(d, band_score = cut(score, bs), band_income = cut(Income, bi))
+  mat <- cells(tr) |> summarise(pred = mean(Balance), .by = c(band_score, band_income))
+  p_mat <- cells(te) |> left_join(mat, by = c("band_score", "band_income")) |> pull(pred)
+  p_gam <- predict(gam(Balance ~ s(score) + s(Income), data = tr), newdata = te)
+  tibble(matrix = rmse_vec(te$Balance, p_mat), strategic = rmse_vec(te$Balance, p_gam),
+         empty = sum(is.na(p_mat)))
+}
+
+set.seed(1)
+runs <- map(1:200, \(i) evaluate(initial_split(credit, prop = 0.70))) |> list_rbind()
+
+runs |>
+  summarise(`mean RMSE, matrix` = mean(matrix), `mean RMSE, strategic` = mean(strategic),
+            `splits the strategic score wins` = sum(strategic < matrix),
+            `test clients in an empty cell` = sum(empty)) |>
+  knitr::kable(digits = 0)
+```
+
+The continuous score wins in every split. The clients who fell into an empty cell got no prediction from the matrix, and `yardstick` drops those rows, which flatters the matrix slightly.
+
+## The third feature
+
+The second limit is the number of features. Adding `Age` to the continuous score is one more term:
+
+```{r}
+strategic_age <- gam(Balance ~ s(score) + s(Income) + s(Age), data = train)
+rmse_vec(test$Balance, predict(strategic_age, newdata = test))
+```
+
+In the matrix, age means a cube of 5 × 5 × 5 = 125 cells. With 280 training clients that's about two clients per cell, most cells too thin to trust and many empty. That's why matrices stop at two features: not because the third doesn't matter, but because the format can't hold it.
+
+Here age turns out not to help: the test error barely moves. That's a useful answer too, and it took one line to get.
+
+## What this means for the policy team
+
+Nothing has to be thrown away. The matrix's real strength is that anyone can read it, and that can be kept as a view of the model instead of the model itself:
+
+- Fit the continuous score on all the features that matter.
+- Show it the way the team is used to: each term's curve (`plot(strategic)`), or a matrix filled with the score's predictions at the cell centres, if a table is what the committee reads.
+- Make decisions with the full-resolution score, so the clients between the steps get the decision their data supports.
+
+Monitoring also gets simpler. Instead of the volume and rate of every cell, you follow one score's distribution and calibration, and when the data changes you refit instead of moving cut points by hand.
+
+## Conclusion
+
+A policy matrix is a model: a lookup table fitted on data, with two features and a resolution of a few boxes per axis. Drawn next to a continuous score on the same features, it's the same picture in big pixels, and its L-shaped staircase is a rough copy of the continuous cutoff curve. On held-out data, the full-resolution version makes clearly smaller errors, and it can take more features without running out of clients per cell.
+
+These are 400 clients and one target. Before replacing a production matrix, run the same comparison on your own portfolio, with the target and the decision rule your policy actually uses.

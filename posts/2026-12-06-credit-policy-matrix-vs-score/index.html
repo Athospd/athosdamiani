@@ -8,7 +8,7 @@
 
 <meta name="author" content="Athos Damiani">
 <meta name="dcterms.date" content="2026-12-06">
-<meta name="description" content="A matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors.">
+<meta name="description" content="The L-shaped score × limit matrix that decides who gets credit is a machine learning model: a 25-leaf tree with two features. On 30,000 card clients I compare it with the same model at full resolution, and with the features a matrix can’t hold.">
 
 <title>A credit policy matrix is a low-resolution model – Athos Damiani</title>
 <style>
@@ -121,13 +121,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <meta property="og:title" content="A credit policy matrix is a low-resolution model – Athos Damiani">
-<meta property="og:description" content="A matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors.">
+<meta property="og:description" content="The L-shaped score × limit matrix that decides who gets credit is a machine learning model: a 25-leaf tree with two features. On 30,000 card clients I compare it with the same model at full resolution, and with the features a matrix can’t hold.">
 <meta property="og:image" content="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/thumbnail.png">
 <meta property="og:site_name" content="Athos Damiani">
 <meta property="og:image:height" content="900">
 <meta property="og:image:width" content="1600">
 <meta name="twitter:title" content="A credit policy matrix is a low-resolution model – Athos Damiani">
-<meta name="twitter:description" content="A matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors.">
+<meta name="twitter:description" content="The L-shaped score × limit matrix that decides who gets credit is a machine learning model: a 25-leaf tree with two features. On 30,000 card clients I compare it with the same model at full resolution, and with the features a matrix can’t hold.">
 <meta name="twitter:image" content="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/thumbnail.png">
 <meta name="twitter:card" content="summary_large_image">
 </head>
@@ -395,7 +395,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <div>
   <div class="description">
-    A matrix that crosses score bands with income bands is a machine learning model: 25 fixed boxes, two features. Drawn at full resolution, its L-shaped staircase becomes a curve, and out of sample the curve makes smaller errors.
+    The L-shaped score × limit matrix that decides who gets credit is a machine learning model: a 25-leaf tree with two features. On 30,000 card clients I compare it with the same model at full resolution, and with the features a matrix can’t hold.
   </div>
 </div>
 
@@ -425,158 +425,129 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <p><img src="thumbnail.png" class="img-fluid"></p>
-<p>Credit policy teams have written policies as matrices for decades. A risk score goes on one axis and a second variable, such as income, goes on the other. Each cell holds an expected value or a decision. The matrix is easy to read and easy to explain, and that’s why it lasts.</p>
-<p>My point in this post is that <strong>a policy matrix is already a machine learning model</strong>. It takes features in and returns a prediction, and its numbers are estimated from data. It’s just a model with very low resolution, 5 × 5 boxes, restricted to two features, with box edges that someone chose by hand. Seen that way, the question isn’t “matrix or model?”. It’s “how much resolution do we want, and how many features?”.</p>
-<p>Below I build a matrix the usual way, draw the same picture at full resolution with a continuous score, look at the L-shaped decision region policy teams know well, and then compare both on data neither has seen.</p>
-<section id="data" class="level2">
-<h2 class="anchored" data-anchor-id="data">Data</h2>
-<p>The <code>Credit</code> data from the ISLR package has 400 credit card holders. The target is <code>Balance</code>, the average card balance. <code>Rating</code> is a credit rating and plays the role of the original score. <code>Income</code> (thousands of dollars) is the second axis, and <code>Age</code> waits for later.</p>
+<p>If you’ve worked on a credit policy team, you’ve seen a table like this one. A risk score goes on one axis, a second variable on the other, and each cell holds a default rate and a decision.</p>
 <div class="cell">
+<details class="code-fold">
+<summary>Setup: data, train/test split and the score</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidyverse)</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(rsample)</span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(yardstick)</span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(mgcv)</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(patchwork)</span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>credit <span class="ot">&lt;-</span> ISLR<span class="sc">::</span>Credit <span class="sc">|&gt;</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">as_tibble</span>() <span class="sc">|&gt;</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(Balance, <span class="at">score =</span> Rating, Income, Age)</span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">123</span>)</span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>split <span class="ot">&lt;-</span> <span class="fu">initial_split</span>(credit, <span class="at">prop =</span> <span class="fl">0.70</span>)</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>train <span class="ot">&lt;-</span> <span class="fu">training</span>(split)</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>test  <span class="ot">&lt;-</span> <span class="fu">testing</span>(split)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(rpart)</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(patchwork)</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co"># Default of credit card clients (Yeh &amp; Lien, 2009), UCI Machine Learning Repository, CC BY 4.0</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>zip <span class="ot">&lt;-</span> <span class="fu">tempfile</span>(<span class="at">fileext =</span> <span class="st">".zip"</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="fu">download.file</span>(<span class="st">"https://archive.ics.uci.edu/static/public/350/default+of+credit+card+clients.zip"</span>,</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>              zip, <span class="at">mode =</span> <span class="st">"wb"</span>, <span class="at">quiet =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>xls <span class="ot">&lt;-</span> <span class="fu">unzip</span>(zip, <span class="at">exdir =</span> <span class="fu">tempdir</span>())</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>clients <span class="ot">&lt;-</span> readxl<span class="sc">::</span><span class="fu">read_excel</span>(xls, <span class="at">skip =</span> <span class="dv">1</span>) <span class="sc">|&gt;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">transmute</span>(<span class="at">default   =</span> <span class="st">`</span><span class="at">default payment next month</span><span class="st">`</span>,</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>            <span class="at">limit     =</span> LIMIT_BAL <span class="sc">/</span> <span class="dv">1000</span>,</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>            <span class="at">age       =</span> AGE,</span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>            <span class="at">education =</span> <span class="fu">factor</span>(<span class="fu">pmin</span>(<span class="fu">pmax</span>(EDUCATION, <span class="dv">1</span>), <span class="dv">4</span>), <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>,</span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>                               <span class="fu">c</span>(<span class="st">"graduate school"</span>, <span class="st">"university"</span>, <span class="st">"high school"</span>, <span class="st">"other"</span>)),</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>            <span class="at">util      =</span> <span class="fu">pmin</span>(<span class="fu">pmax</span>(BILL_AMT1 <span class="sc">/</span> LIMIT_BAL, <span class="sc">-</span><span class="fl">0.5</span>), <span class="fl">1.5</span>),</span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>            <span class="fu">across</span>(PAY_0<span class="sc">:</span>PAY_6),</span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>            <span class="fu">across</span>(PAY_AMT1<span class="sc">:</span>PAY_AMT6, log1p))</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">123</span>)</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>split <span class="ot">&lt;-</span> <span class="fu">initial_split</span>(clients, <span class="at">prop =</span> <span class="fl">0.70</span>)</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>train <span class="ot">&lt;-</span> <span class="fu">training</span>(split)</span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>test  <span class="ot">&lt;-</span> <span class="fu">testing</span>(split)</span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="co"># the "original score": repayment history -&gt; probability of default -&gt; 0 to 1000, higher is safer</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>score_model <span class="ot">&lt;-</span> <span class="fu">glm</span>(default <span class="sc">~</span> ., <span class="at">family =</span> binomial,</span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>                   <span class="at">data =</span> <span class="fu">select</span>(train, default, <span class="fu">starts_with</span>(<span class="st">"PAY"</span>)))</span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>add_score <span class="ot">&lt;-</span> <span class="cf">function</span>(d) {</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(d, <span class="at">score =</span> <span class="fu">round</span>(<span class="dv">1000</span> <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">-</span> <span class="fu">predict</span>(score_model, d, <span class="at">type =</span> <span class="st">"response"</span>))))</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a>train <span class="ot">&lt;-</span> <span class="fu">add_score</span>(train)</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a>test  <span class="ot">&lt;-</span> <span class="fu">add_score</span>(test)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
 </div>
-<p>Everything is fitted on the 280 training clients. The 120 test clients are used only to evaluate.</p>
-</section>
-<section id="the-matrix-built-the-usual-way" class="level2">
-<h2 class="anchored" data-anchor-id="the-matrix-built-the-usual-way">The matrix, built the usual way</h2>
-<p>Cut score and income into 5 bands each at the training quintiles, cross them, and give each cell the mean balance of the training clients inside it. The outer bands are open-ended, so a new client outside the training range still lands in a cell.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>bands <span class="ot">&lt;-</span> <span class="cf">function</span>(x, <span class="at">k =</span> <span class="dv">5</span>) {</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  b <span class="ot">&lt;-</span> <span class="fu">quantile</span>(x, <span class="fu">seq</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="at">length.out =</span> k <span class="sc">+</span> <span class="dv">1</span>))</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  b[<span class="fu">c</span>(<span class="dv">1</span>, k <span class="sc">+</span> <span class="dv">1</span>)] <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="sc">-</span><span class="cn">Inf</span>, <span class="cn">Inf</span>)</span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  b</span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>b_score  <span class="ot">&lt;-</span> <span class="fu">bands</span>(train<span class="sc">$</span>score)</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>b_income <span class="ot">&lt;-</span> <span class="fu">bands</span>(train<span class="sc">$</span>Income)</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>b_score <span class="ot">&lt;-</span> <span class="fu">bands</span>(train<span class="sc">$</span>score)</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>b_limit <span class="ot">&lt;-</span> <span class="fu">bands</span>(train<span class="sc">$</span>limit)</span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>to_cells <span class="ot">&lt;-</span> <span class="cf">function</span>(d) {</span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>  d <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">band_score  =</span> <span class="fu">cut</span>(score, b_score),</span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>              <span class="at">band_income =</span> <span class="fu">cut</span>(Income, b_income))</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>  d <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">band_score =</span> <span class="fu">cut</span>(score, b_score),</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>              <span class="at">band_limit =</span> <span class="fu">cut</span>(limit, b_limit))</span>
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>}</span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>matrix_policy <span class="ot">&lt;-</span> <span class="fu">to_cells</span>(train) <span class="sc">|&gt;</span></span>
-<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">expected =</span> <span class="fu">mean</span>(Balance), <span class="at">clients =</span> <span class="fu">n</span>(), <span class="at">.by =</span> <span class="fu">c</span>(band_score, band_income))</span>
-<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>matrix_policy <span class="sc">|&gt;</span></span>
-<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(band_income) <span class="sc">|&gt;</span></span>
-<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_wider</span>(<span class="at">id_cols =</span> band_score, <span class="at">names_from =</span> band_income, <span class="at">values_from =</span> expected) <span class="sc">|&gt;</span></span>
-<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(band_score) <span class="sc">|&gt;</span></span>
-<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">default_rate =</span> <span class="fu">mean</span>(default), <span class="at">clients =</span> <span class="fu">n</span>(), <span class="at">.by =</span> <span class="fu">c</span>(band_score, band_limit)) <span class="sc">|&gt;</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">decision =</span> <span class="fu">if_else</span>(default_rate <span class="sc">&gt;</span> <span class="fl">0.15</span>, <span class="st">"decline"</span>, <span class="st">"approve"</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the policy table</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>band_label <span class="ot">&lt;-</span> <span class="cf">function</span>(b) {</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  b <span class="ot">&lt;-</span> <span class="fu">round</span>(b); k <span class="ot">&lt;-</span> <span class="fu">length</span>(b) <span class="sc">-</span> <span class="dv">1</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">c</span>(<span class="fu">paste</span>(<span class="st">"up to"</span>, b[<span class="dv">2</span>]), <span class="fu">paste</span>(b[<span class="dv">2</span><span class="sc">:</span>(k <span class="sc">-</span> <span class="dv">1</span>)], <span class="st">"to"</span>, b[<span class="dv">3</span><span class="sc">:</span>k]), <span class="fu">paste</span>(<span class="st">"over"</span>, b[k]))</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>decision_fill <span class="ot">&lt;-</span> <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="at">approve =</span> <span class="st">"#9ecae1"</span>, <span class="at">decline =</span> <span class="st">"#fc9272"</span>), <span class="at">name =</span> <span class="cn">NULL</span>)</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(matrix_policy, <span class="fu">aes</span>(band_limit, band_score, <span class="at">fill =</span> decision)) <span class="sc">+</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">linewidth =</span> <span class="fl">1.5</span>) <span class="sc">+</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> scales<span class="sc">::</span><span class="fu">percent</span>(default_rate, <span class="at">accuracy =</span> <span class="fl">0.1</span>)), <span class="at">size =</span> <span class="fl">4.2</span>) <span class="sc">+</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_discrete</span>(<span class="at">labels =</span> <span class="fu">band_label</span>(b_limit), <span class="at">position =</span> <span class="st">"top"</span>) <span class="sc">+</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_discrete</span>(<span class="at">labels =</span> <span class="fu">band_label</span>(b_score)) <span class="sc">+</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>  decision_fill <span class="sc">+</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"credit limit (NT$ thousands)"</span>, <span class="at">y =</span> <span class="st">"score"</span>,</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>       <span class="at">subtitle =</span> <span class="st">"default rate of the training clients in each cell; decline above 15%"</span>) <span class="sc">+</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">panel.grid =</span> <span class="fu">element_blank</span>(), <span class="at">legend.position =</span> <span class="st">"bottom"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
 <div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 15%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">band_score</th>
-<th style="text-align: right;">(-Inf,20.1]</th>
-<th style="text-align: right;">(20.1,28.1]</th>
-<th style="text-align: right;">(28.1,41.4]</th>
-<th style="text-align: right;">(41.4,66.1]</th>
-<th style="text-align: right;">(66.1, Inf]</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">(-Inf,227]</td>
-<td style="text-align: right;">23</td>
-<td style="text-align: right;">31</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">52</td>
-<td style="text-align: right;">NA</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">(227,303]</td>
-<td style="text-align: right;">357</td>
-<td style="text-align: right;">196</td>
-<td style="text-align: right;">226</td>
-<td style="text-align: right;">125</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">(303,381]</td>
-<td style="text-align: right;">682</td>
-<td style="text-align: right;">665</td>
-<td style="text-align: right;">496</td>
-<td style="text-align: right;">317</td>
-<td style="text-align: right;">56</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">(381,469]</td>
-<td style="text-align: right;">981</td>
-<td style="text-align: right;">957</td>
-<td style="text-align: right;">969</td>
-<td style="text-align: right;">710</td>
-<td style="text-align: right;">337</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">(469, Inf]</td>
-<td style="text-align: right;">NA</td>
-<td style="text-align: right;">NA</td>
-<td style="text-align: right;">1129</td>
-<td style="text-align: right;">1110</td>
-<td style="text-align: right;">1061</td>
-</tr>
-</tbody>
-</table>
+<div>
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-3-1.png" class="img-fluid figure-img" width="720"></p>
+</figure>
 </div>
 </div>
-<p>Rows are score bands, columns are income bands. This table is a fitted model. In machine learning terms it’s a regression tree with 25 leaves whose splits were fixed in advance instead of learned: the prediction is the training mean of the leaf the client falls into. Three cells are empty because no training client has the lowest score with the highest income, or the highest score with one of the two lowest incomes. A client who lands there gets no answer.</p>
-</section>
-<section id="the-same-picture-at-full-resolution" class="level2">
-<h2 class="anchored" data-anchor-id="the-same-picture-at-full-resolution">The same picture at full resolution</h2>
-<p>The continuous version uses the same two features. A GAM fits one smooth curve for score and one for income, and adds them:</p>
+</div>
+<p>The red cells form the L: decline the two lowest score bands at any limit, and decline the lowest-limit column unless the score is in the top band. Everyone else is approved.</p>
+<p>The data is the <a href="https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients">default of credit card clients</a> dataset: 30,000 card holders of a Taiwanese bank in 2005 (also <a href="https://www.kaggle.com/datasets/uciml/default-of-credit-card-clients-dataset">on Kaggle</a>). The target is default on the next month’s payment, which 22.1% of the clients did. The dataset has no bureau score, so I built one the way a scoring team would: a logistic regression on six months of repayment status and payment amounts, scaled from 0 to 1000 so that higher is safer. It stands in for whatever score your team already has. The second axis is the credit limit. Everything is fitted on 70% of the clients, and the other 30% are kept aside as the test set.</p>
+<p>My point in this post is that <strong>this table is already a machine learning model</strong>. It takes features in, returns a probability of default, and its numbers are estimated from data. It’s a model with a very low resolution, 5 × 5 boxes, and it can use only two features. Seen that way, the question isn’t “matrix or model?”. It’s “how much resolution do we want, and how many features?”.</p>
+<section id="the-matrix-is-a-tree-with-25-leaves" class="level2">
+<h2 class="anchored" data-anchor-id="the-matrix-is-a-tree-with-25-leaves">The matrix is a tree with 25 leaves</h2>
+<p>A decision tree splits the clients with yes-or-no questions and predicts the default rate of each final group, its leaf. The matrix does exactly that. The first question is “which score band?”, which splits the clients five ways. Inside each score band, the second question is “which limit band?”. That gives 25 leaves. Each row of the table is a branch, and each cell is a leaf:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>strategic <span class="ot">&lt;-</span> <span class="fu">gam</span>(Balance <span class="sc">~</span> <span class="fu">s</span>(score) <span class="sc">+</span> <span class="fu">s</span>(Income), <span class="at">data =</span> train)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
-<p>Now draw both models on the score × income plane, with the same colour scale. The matrix is the GAM’s picture at 5 × 5 pixels.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>edges <span class="ot">&lt;-</span> <span class="cf">function</span>(b, x) { b[<span class="dv">1</span>] <span class="ot">&lt;-</span> <span class="fu">min</span>(x); b[<span class="fu">length</span>(b)] <span class="ot">&lt;-</span> <span class="fu">max</span>(x); b }</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>e_score  <span class="ot">&lt;-</span> <span class="fu">edges</span>(b_score, credit<span class="sc">$</span>score)</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>e_income <span class="ot">&lt;-</span> <span class="fu">edges</span>(b_income, credit<span class="sc">$</span>Income)</span>
+<details class="code-fold">
+<summary>Plot the matrix as a tree</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>pd_fill <span class="ot">&lt;-</span> <span class="fu">scale_fill_gradient2</span>(<span class="at">low =</span> <span class="st">"#2166ac"</span>, <span class="at">mid =</span> <span class="st">"#f7f7f7"</span>, <span class="at">high =</span> <span class="st">"#b2182b"</span>,</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>                                <span class="at">midpoint =</span> <span class="fl">0.15</span>, <span class="at">limits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="fl">0.6</span>), <span class="at">oob =</span> scales<span class="sc">::</span>squish,</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>                                <span class="at">labels =</span> scales<span class="sc">::</span>percent, <span class="at">name =</span> <span class="st">"default</span><span class="sc">\n</span><span class="st">rate"</span>)</span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>tiles <span class="ot">&lt;-</span> matrix_policy <span class="sc">|&gt;</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">i =</span> <span class="fu">as.integer</span>(band_score), <span class="at">j =</span> <span class="fu">as.integer</span>(band_income),</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>         <span class="at">xmin =</span> e_score[i], <span class="at">xmax =</span> e_score[i <span class="sc">+</span> <span class="dv">1</span>],</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>         <span class="at">ymin =</span> e_income[j], <span class="at">ymax =</span> e_income[j <span class="sc">+</span> <span class="dv">1</span>])</span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(<span class="at">score  =</span> <span class="fu">seq</span>(<span class="fu">min</span>(credit<span class="sc">$</span>score), <span class="fu">max</span>(credit<span class="sc">$</span>score), <span class="at">length.out =</span> <span class="dv">200</span>),</span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>                    <span class="at">Income =</span> <span class="fu">seq</span>(<span class="fu">min</span>(credit<span class="sc">$</span>Income), <span class="fu">max</span>(credit<span class="sc">$</span>Income), <span class="at">length.out =</span> <span class="dv">200</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">expected =</span> <span class="fu">as.numeric</span>(<span class="fu">predict</span>(strategic, <span class="at">newdata =</span> <span class="fu">pick</span>(<span class="fu">everything</span>()))))</span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>balance_fill <span class="ot">&lt;-</span> <span class="fu">scale_fill_gradient2</span>(<span class="at">low =</span> <span class="st">"darkred"</span>, <span class="at">mid =</span> <span class="st">"#ddddaa"</span>, <span class="at">high =</span> <span class="st">"midnightblue"</span>,</span>
-<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>                                     <span class="at">midpoint =</span> <span class="dv">600</span>, <span class="at">limits =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="dv">300</span>, <span class="dv">1700</span>), <span class="at">oob =</span> scales<span class="sc">::</span>squish,</span>
-<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>                                     <span class="at">name =</span> <span class="st">"expected</span><span class="sc">\n</span><span class="st">balance"</span>)</span>
-<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>plane <span class="ot">&lt;-</span> <span class="fu">list</span>(balance_fill, <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"score (credit rating)"</span>, <span class="at">y =</span> <span class="st">"income ($1000s)"</span>),</span>
-<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>              <span class="fu">coord_cartesian</span>(<span class="at">expand =</span> <span class="cn">FALSE</span>), <span class="fu">theme_minimal</span>())</span>
-<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>p_matrix <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(tiles) <span class="sc">+</span></span>
-<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_rect</span>(<span class="fu">aes</span>(<span class="at">xmin =</span> xmin, <span class="at">xmax =</span> xmax, <span class="at">ymin =</span> ymin, <span class="at">ymax =</span> ymax, <span class="at">fill =</span> expected),</span>
-<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>            <span class="at">colour =</span> <span class="st">"white"</span>) <span class="sc">+</span></span>
-<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>  plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Policy matrix: 5 x 5 pixels"</span>)</span>
-<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>p_gam <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid, <span class="fu">aes</span>(score, Income, <span class="at">fill =</span> expected)) <span class="sc">+</span></span>
-<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span></span>
-<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>  plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Strategic score: full resolution"</span>)</span>
-<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>p_matrix <span class="sc">+</span> p_gam <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">guides =</span> <span class="st">"collect"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>leaves <span class="ot">&lt;-</span> matrix_policy <span class="sc">|&gt;</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(band_score, band_limit) <span class="sc">|&gt;</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">x =</span> <span class="fu">row_number</span>(), <span class="at">i =</span> <span class="fu">as.integer</span>(band_score))</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>branches <span class="ot">&lt;-</span> leaves <span class="sc">|&gt;</span> <span class="fu">summarise</span>(<span class="at">x =</span> <span class="fu">mean</span>(x), <span class="at">.by =</span> <span class="fu">c</span>(i, band_score))</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>root_x <span class="ot">&lt;-</span> <span class="fu">mean</span>(leaves<span class="sc">$</span>x)</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>() <span class="sc">+</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="at">data =</span> branches, <span class="fu">aes</span>(<span class="at">x =</span> root_x, <span class="at">y =</span> <span class="dv">2</span>, <span class="at">xend =</span> x, <span class="at">yend =</span> <span class="dv">1</span>), <span class="at">colour =</span> <span class="st">"grey50"</span>) <span class="sc">+</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="at">data =</span> leaves, <span class="fu">aes</span>(<span class="at">x =</span> branches<span class="sc">$</span>x[i], <span class="at">y =</span> <span class="dv">1</span>, <span class="at">xend =</span> x, <span class="at">yend =</span> <span class="fl">0.1</span>), <span class="at">colour =</span> <span class="st">"grey70"</span>) <span class="sc">+</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="at">data =</span> leaves, <span class="fu">aes</span>(x, <span class="dv">0</span>, <span class="at">fill =</span> default_rate), <span class="at">width =</span> <span class="fl">0.9</span>, <span class="at">height =</span> <span class="fl">0.25</span>) <span class="sc">+</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> leaves, <span class="fu">aes</span>(x, <span class="sc">-</span><span class="fl">0.25</span>, <span class="at">label =</span> scales<span class="sc">::</span><span class="fu">percent</span>(default_rate, <span class="at">accuracy =</span> <span class="dv">1</span>)),</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>            <span class="at">size =</span> <span class="fl">2.8</span>, <span class="at">angle =</span> <span class="dv">90</span>, <span class="at">hjust =</span> <span class="dv">1</span>) <span class="sc">+</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_label</span>(<span class="at">data =</span> branches, <span class="fu">aes</span>(x, <span class="dv">1</span>, <span class="at">label =</span> <span class="fu">paste</span>(<span class="st">"score"</span>, <span class="fu">band_label</span>(b_score)[i])),</span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>             <span class="at">size =</span> <span class="dv">3</span>, <span class="at">fill =</span> <span class="st">"white"</span>) <span class="sc">+</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"label"</span>, <span class="at">x =</span> root_x, <span class="at">y =</span> <span class="dv">2</span>, <span class="at">label =</span> <span class="st">"all clients"</span>, <span class="at">size =</span> <span class="fl">3.5</span>, <span class="at">fill =</span> <span class="st">"white"</span>) <span class="sc">+</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"text"</span>, <span class="at">x =</span> <span class="sc">-</span><span class="dv">5</span>, <span class="at">y =</span> <span class="fu">c</span>(<span class="fl">1.5</span>, <span class="fl">0.55</span>), <span class="at">hjust =</span> <span class="dv">0</span>, <span class="at">size =</span> <span class="dv">3</span>, <span class="at">colour =</span> <span class="st">"grey40"</span>,</span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>           <span class="at">label =</span> <span class="fu">c</span>(<span class="st">"which score band?"</span>, <span class="st">"which limit band?</span><span class="sc">\n</span><span class="st">(same 5 bands every time)"</span>)) <span class="sc">+</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>  pd_fill <span class="sc">+</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="fl">0.9</span>, <span class="fl">2.2</span>)) <span class="sc">+</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="dv">5</span>, <span class="fl">25.6</span>)) <span class="sc">+</span></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_void</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -585,69 +556,41 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<p>The two pictures say the same thing: balance grows with the score and, for a given score, falls with income. The matrix says it in blocks, and inside each block every client gets the same number. The bands are cut at quintiles, so they are narrow where clients are dense and very wide at the edges. The two white corners are the empty cells.</p>
-</section>
-<section id="the-matrix-is-a-tree-with-25-leaves" class="level2">
-<h2 class="anchored" data-anchor-id="the-matrix-is-a-tree-with-25-leaves">The matrix is a tree with 25 leaves</h2>
-<p>A decision tree splits the clients with yes-or-no questions and predicts the mean of each final group, its leaf. The matrix does exactly that. The first question is “which score band?”, which splits the clients five ways. Inside each score band, the second question is “which income band?”. That gives 25 leaves, and each leaf predicts the mean balance of its training clients. Each row of the matrix is a branch, and each cell is a leaf:</p>
+<p>Seen as a tree, the matrix has two restrictions that a learned tree doesn’t. Its cut points were chosen in advance (quintiles here, round numbers in practice), not where they help the prediction. And every score branch has to use the same limit cuts, even if the limit matters a lot for one score band and not at all for another.</p>
+<p>To check that the matrix belongs to the tree family, fit a real regression tree on the same two features, pruned to at most the same number of leaves (it ends up with 24), and draw how each one cuts the score × limit plane:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>band_label <span class="ot">&lt;-</span> <span class="cf">function</span>(b, <span class="at">digits =</span> <span class="dv">0</span>) {</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  b <span class="ot">&lt;-</span> <span class="fu">round</span>(b, digits); k <span class="ot">&lt;-</span> <span class="fu">length</span>(b) <span class="sc">-</span> <span class="dv">1</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">c</span>(<span class="fu">paste</span>(<span class="st">"up to"</span>, b[<span class="dv">2</span>]), <span class="fu">paste</span>(b[<span class="dv">2</span><span class="sc">:</span>(k <span class="sc">-</span> <span class="dv">1</span>)], <span class="st">"to"</span>, b[<span class="dv">3</span><span class="sc">:</span>k]), <span class="fu">paste</span>(<span class="st">"over"</span>, b[k]))</span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>leaves <span class="ot">&lt;-</span> matrix_policy <span class="sc">|&gt;</span></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">complete</span>(band_score, band_income) <span class="sc">|&gt;</span></span>
-<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(band_score, band_income) <span class="sc">|&gt;</span></span>
-<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">filled =</span> <span class="fu">is.na</span>(expected), <span class="at">x =</span> <span class="fu">row_number</span>(), <span class="at">i =</span> <span class="fu">as.integer</span>(band_score))</span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>branches <span class="ot">&lt;-</span> leaves <span class="sc">|&gt;</span> <span class="fu">summarise</span>(<span class="at">x =</span> <span class="fu">mean</span>(x), <span class="at">.by =</span> <span class="fu">c</span>(i, band_score))</span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>root_x <span class="ot">&lt;-</span> <span class="fu">mean</span>(leaves<span class="sc">$</span>x)</span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>() <span class="sc">+</span></span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="at">data =</span> branches, <span class="fu">aes</span>(<span class="at">x =</span> root_x, <span class="at">y =</span> <span class="dv">2</span>, <span class="at">xend =</span> x, <span class="at">yend =</span> <span class="dv">1</span>), <span class="at">colour =</span> <span class="st">"grey50"</span>) <span class="sc">+</span></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="at">data =</span> leaves, <span class="fu">aes</span>(<span class="at">x =</span> branches<span class="sc">$</span>x[i], <span class="at">y =</span> <span class="dv">1</span>, <span class="at">xend =</span> x, <span class="at">yend =</span> <span class="fl">0.1</span>), <span class="at">colour =</span> <span class="st">"grey70"</span>) <span class="sc">+</span></span>
-<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="at">data =</span> leaves, <span class="fu">aes</span>(x, <span class="dv">0</span>, <span class="at">fill =</span> expected), <span class="at">width =</span> <span class="fl">0.9</span>, <span class="at">height =</span> <span class="fl">0.25</span>) <span class="sc">+</span></span>
-<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> leaves, <span class="fu">aes</span>(x, <span class="sc">-</span><span class="fl">0.25</span>, <span class="at">label =</span> <span class="fu">if_else</span>(filled, <span class="st">"-"</span>, <span class="fu">format</span>(<span class="fu">round</span>(expected)))),</span>
-<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>            <span class="at">size =</span> <span class="fl">2.8</span>, <span class="at">angle =</span> <span class="dv">90</span>, <span class="at">hjust =</span> <span class="dv">1</span>) <span class="sc">+</span></span>
-<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_label</span>(<span class="at">data =</span> branches, <span class="fu">aes</span>(x, <span class="dv">1</span>, <span class="at">label =</span> <span class="fu">paste</span>(<span class="st">"score"</span>, <span class="fu">band_label</span>(b_score)[i])), <span class="at">size =</span> <span class="dv">3</span>, <span class="at">fill =</span> <span class="st">"white"</span>) <span class="sc">+</span></span>
-<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"label"</span>, <span class="at">x =</span> root_x, <span class="at">y =</span> <span class="dv">2</span>, <span class="at">label =</span> <span class="st">"all clients"</span>, <span class="at">size =</span> <span class="fl">3.5</span>, <span class="at">fill =</span> <span class="st">"white"</span>) <span class="sc">+</span></span>
-<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"text"</span>, <span class="at">x =</span> <span class="sc">-</span><span class="dv">5</span>, <span class="at">y =</span> <span class="fu">c</span>(<span class="fl">1.5</span>, <span class="fl">0.55</span>), <span class="at">hjust =</span> <span class="dv">0</span>, <span class="at">size =</span> <span class="dv">3</span>, <span class="at">colour =</span> <span class="st">"grey40"</span>,</span>
-<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>           <span class="at">label =</span> <span class="fu">c</span>(<span class="st">"which score band?"</span>, <span class="st">"which income band?</span><span class="sc">\n</span><span class="st">(same 5 bands every time)"</span>)) <span class="sc">+</span></span>
-<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>  balance_fill <span class="sc">+</span></span>
-<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="fl">0.9</span>, <span class="fl">2.2</span>)) <span class="sc">+</span></span>
-<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="sc">-</span><span class="dv">5</span>, <span class="fl">25.6</span>)) <span class="sc">+</span></span>
-<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_void</span>() <span class="sc">+</span></span>
-<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"right"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="index_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="960"></p>
-</figure>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>tree <span class="ot">&lt;-</span> <span class="fu">rpart</span>(default <span class="sc">~</span> score <span class="sc">+</span> limit, <span class="at">data =</span> train,</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>              <span class="at">control =</span> <span class="fu">rpart.control</span>(<span class="at">cp =</span> <span class="dv">0</span>, <span class="at">minbucket =</span> <span class="dv">30</span>, <span class="at">xval =</span> <span class="dv">0</span>))</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>cps  <span class="ot">&lt;-</span> tree<span class="sc">$</span>cptable</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>tree <span class="ot">&lt;-</span> <span class="fu">prune</span>(tree, <span class="at">cp =</span> cps[<span class="fu">max</span>(<span class="fu">which</span>(cps[, <span class="st">"nsplit"</span>] <span class="sc">&lt;=</span> <span class="dv">24</span>)), <span class="st">"CP"</span>])</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="fu">sum</span>(tree<span class="sc">$</span>frame<span class="sc">$</span>var <span class="sc">==</span> <span class="st">"&lt;leaf&gt;"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 24</code></pre>
 </div>
 </div>
-</div>
-<p>Seen as a tree, the matrix has two restrictions that a learned tree doesn’t. Its cut points were chosen in advance (quintiles here, round numbers in practice), not where they help the prediction. And every score branch has to use the same income cuts, even if income matters a lot for one score band and not at all for another.</p>
-<p>To check that the matrix lives inside the tree family, fit a real regression tree on the same two features and prune it to the same size: 24 splits, 25 leaves. Then draw both partitions of the score × income plane:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(rpart)</span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>tree <span class="ot">&lt;-</span> <span class="fu">rpart</span>(Balance <span class="sc">~</span> score <span class="sc">+</span> Income, <span class="at">data =</span> train,</span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>              <span class="at">control =</span> <span class="fu">rpart.control</span>(<span class="at">cp =</span> <span class="dv">0</span>, <span class="at">minbucket =</span> <span class="dv">5</span>, <span class="at">xval =</span> <span class="dv">0</span>))</span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>cp25 <span class="ot">&lt;-</span> tree<span class="sc">$</span>cptable[tree<span class="sc">$</span>cptable[, <span class="st">"nsplit"</span>] <span class="sc">==</span> <span class="dv">24</span>, <span class="st">"CP"</span>]</span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>tree <span class="ot">&lt;-</span> <span class="fu">prune</span>(tree, <span class="at">cp =</span> cp25)</span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>grid_models <span class="ot">&lt;-</span> grid <span class="sc">|&gt;</span></span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(score, Income) <span class="sc">|&gt;</span></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">to_cells</span>() <span class="sc">|&gt;</span></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>(matrix_policy, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_income"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">matrix =</span> expected, <span class="at">tree =</span> <span class="fu">predict</span>(tree, <span class="at">newdata =</span> <span class="fu">pick</span>(score, Income)))</span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>p_mat_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid_models, <span class="fu">aes</span>(score, Income, <span class="at">fill =</span> matrix)) <span class="sc">+</span></span>
-<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Policy matrix: 25 leaves, fixed grid"</span>, <span class="st">"grey: cells with no clients"</span>)</span>
-<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>p_tree_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid_models, <span class="fu">aes</span>(score, Income, <span class="at">fill =</span> tree)) <span class="sc">+</span></span>
-<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Regression tree: 25 leaves, learned splits"</span>, <span class="st">" "</span>)</span>
-<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>p_mat_grid <span class="sc">+</span> p_tree_grid <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">guides =</span> <span class="st">"collect"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<details class="code-fold">
+<summary>Plot both partitions</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>x_range <span class="ot">&lt;-</span> <span class="fu">quantile</span>(train<span class="sc">$</span>score, <span class="fu">c</span>(<span class="fl">0.02</span>, <span class="dv">1</span>))</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>y_range <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="fu">min</span>(train<span class="sc">$</span>limit), <span class="fu">quantile</span>(train<span class="sc">$</span>limit, <span class="fl">0.99</span>))</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> <span class="fu">expand_grid</span>(<span class="at">score =</span> <span class="fu">seq</span>(x_range[<span class="dv">1</span>], x_range[<span class="dv">2</span>], <span class="at">length.out =</span> <span class="dv">200</span>),</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>                    <span class="at">limit =</span> <span class="fu">seq</span>(y_range[<span class="dv">1</span>], y_range[<span class="dv">2</span>], <span class="at">length.out =</span> <span class="dv">200</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">to_cells</span>() <span class="sc">|&gt;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">left_join</span>(<span class="fu">select</span>(matrix_policy, band_score, band_limit, <span class="at">matrix =</span> default_rate),</span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>            <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_limit"</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">tree =</span> <span class="fu">predict</span>(tree, <span class="at">newdata =</span> <span class="fu">pick</span>(score, limit)))</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>plane <span class="ot">&lt;-</span> <span class="fu">list</span>(pd_fill, <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"score"</span>, <span class="at">y =</span> <span class="st">"credit limit (NT$ thousands)"</span>),</span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>              <span class="fu">coord_cartesian</span>(<span class="at">expand =</span> <span class="cn">FALSE</span>), <span class="fu">theme_minimal</span>())</span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>p_matrix_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid, <span class="fu">aes</span>(score, limit, <span class="at">fill =</span> matrix)) <span class="sc">+</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Policy matrix: 25 leaves on a fixed grid"</span>)</span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>p_tree_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid, <span class="fu">aes</span>(score, limit, <span class="at">fill =</span> tree)) <span class="sc">+</span></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Regression tree: learned splits"</span>)</span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>p_matrix_grid <span class="sc">+</span> p_tree_grid <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">guides =</span> <span class="st">"collect"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -656,292 +599,274 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 </div>
-<p>Both are pictures made of rectangles with one value each: the same kind of model. The matrix’s rectangles line up in a grid. The tree puts its cuts where the balance changes fastest, so most of them land along the band where scores go from low to high balances, and it spends few cuts in regions where nothing changes. With the same number of leaves:</p>
+<p>Both are pictures made of rectangles with one default rate each: the same kind of model. The matrix’s rectangles sit on a grid. The tree puts most of its cuts along the score, where the default rate changes fastest, and only cuts the limit where it makes a difference.</p>
+</section>
+<section id="the-same-picture-at-full-resolution" class="level2">
+<h2 class="anchored" data-anchor-id="the-same-picture-at-full-resolution">The same picture at full resolution</h2>
+<p>Now remove the rectangles altogether. The continuous version, which I’ll call the strategic score, uses the same two features. A GAM, a logistic regression with one smooth curve for the score and one for the limit:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">model =</span> <span class="fu">c</span>(<span class="st">"policy matrix (25 cells)"</span>, <span class="st">"regression tree (25 leaves)"</span>, <span class="st">"strategic score (GAM)"</span>),</span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>       <span class="st">`</span><span class="at">test RMSE</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">c</span>(<span class="fu">rmse_vec</span>(test<span class="sc">$</span>Balance, <span class="fu">to_cells</span>(test) <span class="sc">|&gt;</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>                                  <span class="fu">left_join</span>(matrix_policy, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_income"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>                                  <span class="fu">pull</span>(expected)),</span>
-<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>                       <span class="fu">rmse_vec</span>(test<span class="sc">$</span>Balance, <span class="fu">predict</span>(tree, <span class="at">newdata =</span> test)),</span>
-<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>                       <span class="fu">rmse_vec</span>(test<span class="sc">$</span>Balance, <span class="fu">predict</span>(strategic, <span class="at">newdata =</span> test)))) <span class="sc">|&gt;</span></span>
-<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>strategic <span class="ot">&lt;-</span> <span class="fu">gam</span>(default <span class="sc">~</span> <span class="fu">s</span>(score) <span class="sc">+</span> <span class="fu">s</span>(limit), <span class="at">family =</span> binomial, <span class="at">data =</span> train)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the matrix next to the strategic score</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> grid <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">strategic =</span> <span class="fu">as.numeric</span>(<span class="fu">predict</span>(strategic, <span class="at">newdata =</span> <span class="fu">pick</span>(score, limit),</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>                                                      <span class="at">type =</span> <span class="st">"response"</span>)))</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>p_gam_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid, <span class="fu">aes</span>(score, limit, <span class="at">fill =</span> strategic)) <span class="sc">+</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Strategic score: full resolution"</span>)</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>p_matrix_grid <span class="sc">+</span> p_gam_grid <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">guides =</span> <span class="st">"collect"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-8-1.png" class="img-fluid figure-img" width="960"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>It’s the same picture. The default rate drops fast as the score rises, and for a given score it drops a little as the limit grows. The matrix shows it in blocks, and inside each block every client gets the same number.</p>
+<p>The same goes for the decision. Here is the L on the real scale of score and limit, zoomed in on the upper scores where the decision changes, with the strategic score’s rule, “decline above 15%”, drawn over it. For the strategic score that rule isn’t a staircase but a single curve:</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the L and the curve</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>edges <span class="ot">&lt;-</span> <span class="cf">function</span>(b, r) { b[<span class="dv">1</span>] <span class="ot">&lt;-</span> r[<span class="dv">1</span>]; b[<span class="fu">length</span>(b)] <span class="ot">&lt;-</span> r[<span class="dv">2</span>]; b }</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>e_score <span class="ot">&lt;-</span> <span class="fu">edges</span>(b_score, x_range)</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>e_limit <span class="ot">&lt;-</span> <span class="fu">edges</span>(b_limit, y_range)</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>policy_tiles <span class="ot">&lt;-</span> matrix_policy <span class="sc">|&gt;</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">i =</span> <span class="fu">as.integer</span>(band_score), <span class="at">j =</span> <span class="fu">as.integer</span>(band_limit),</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>         <span class="at">xmin =</span> e_score[i], <span class="at">xmax =</span> e_score[i <span class="sc">+</span> <span class="dv">1</span>], <span class="at">ymin =</span> e_limit[j], <span class="at">ymax =</span> e_limit[j <span class="sc">+</span> <span class="dv">1</span>])</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>test <span class="ot">&lt;-</span> test <span class="sc">|&gt;</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">p_matrix  =</span> <span class="fu">to_cells</span>(test) <span class="sc">|&gt;</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>                       <span class="fu">left_join</span>(matrix_policy, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_limit"</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>                       <span class="fu">pull</span>(default_rate),</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>         <span class="at">p_strategic =</span> <span class="fu">as.numeric</span>(<span class="fu">predict</span>(strategic, <span class="at">newdata =</span> test, <span class="at">type =</span> <span class="st">"response"</span>)),</span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>         <span class="at">matrix_decision    =</span> <span class="fu">if_else</span>(p_matrix <span class="sc">&gt;</span> <span class="fl">0.15</span>, <span class="st">"decline"</span>, <span class="st">"approve"</span>),</span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>         <span class="at">strategic_decision =</span> <span class="fu">if_else</span>(p_strategic <span class="sc">&gt;</span> <span class="fl">0.15</span>, <span class="st">"decline"</span>, <span class="st">"approve"</span>))</span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>() <span class="sc">+</span></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_rect</span>(<span class="at">data =</span> policy_tiles, <span class="fu">aes</span>(<span class="at">xmin =</span> xmin, <span class="at">xmax =</span> xmax, <span class="at">ymin =</span> ymin, <span class="at">ymax =</span> ymax,</span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>                                     <span class="at">fill =</span> decision), <span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">alpha =</span> <span class="fl">0.7</span>) <span class="sc">+</span></span>
+<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">data =</span> <span class="fu">filter</span>(test, matrix_decision <span class="sc">!=</span> strategic_decision),</span>
+<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>             <span class="fu">aes</span>(score, limit), <span class="at">size =</span> <span class="fl">0.8</span>, <span class="at">alpha =</span> <span class="fl">0.6</span>) <span class="sc">+</span></span>
+<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_contour</span>(<span class="at">data =</span> grid, <span class="fu">aes</span>(score, limit, <span class="at">z =</span> strategic), <span class="at">breaks =</span> <span class="fl">0.15</span>,</span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>               <span class="at">colour =</span> <span class="st">"black"</span>, <span class="at">linewidth =</span> <span class="dv">1</span>) <span class="sc">+</span></span>
+<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>  decision_fill <span class="sc">+</span></span>
+<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"score"</span>, <span class="at">y =</span> <span class="st">"credit limit (NT$ thousands)"</span>,</span>
+<span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a>       <span class="at">subtitle =</span> <span class="st">"cells: the matrix's decision · black line: the strategic score's 15% cutoff</span><span class="sc">\n</span><span class="st">points: test clients the two policies decide differently"</span>) <span class="sc">+</span></span>
+<span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>  <span class="fu">coord_cartesian</span>(<span class="at">xlim =</span> <span class="fu">c</span>(<span class="fu">quantile</span>(train<span class="sc">$</span>score, <span class="fl">0.3</span>), x_range[<span class="dv">2</span>]), <span class="at">ylim =</span> y_range, <span class="at">expand =</span> <span class="cn">FALSE</span>) <span class="sc">+</span></span>
+<span id="cb10-28"><a href="#cb10-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"bottom"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="720"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The staircase is a pixelated copy of the curve. The points are the test clients who fall between the steps. Which policy is right about them?</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>test <span class="sc">|&gt;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(matrix_decision <span class="sc">!=</span> strategic_decision) <span class="sc">|&gt;</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">clients =</span> <span class="fu">n</span>(), <span class="st">`</span><span class="at">actual default rate</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">mean</span>(default),</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>            <span class="at">.by =</span> <span class="fu">c</span>(matrix_decision, strategic_decision)) <span class="sc">|&gt;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output-display">
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">matrix_decision</th>
+<th style="text-align: left;">strategic_decision</th>
+<th style="text-align: right;">clients</th>
+<th style="text-align: right;">actual default rate</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">decline</td>
+<td style="text-align: left;">approve</td>
+<td style="text-align: right;">337</td>
+<td style="text-align: right;">0.145</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">approve</td>
+<td style="text-align: left;">decline</td>
+<td style="text-align: right;">127</td>
+<td style="text-align: right;">0.126</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<p>These clients sit right on the cutoff: both groups default at 13% to 15%, just under it, so neither policy is clearly right or wrong about them. With these two features, the steps cost little at the decision itself. Where they cost more is in how the two policies rank everyone.</p>
+</section>
+<section id="out-of-sample" class="level2">
+<h2 class="anchored" data-anchor-id="out-of-sample">Out of sample</h2>
+<p>A credit score is judged by how well it ranks clients from safest to riskiest: AUC, Gini (2 × AUC − 1) and KS. Log loss checks whether the probabilities themselves are right. On the test set, together with the tree and with the score alone, no second feature at all:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>ks_vec <span class="ot">&lt;-</span> <span class="cf">function</span>(y, p) {</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>  x <span class="ot">&lt;-</span> <span class="fu">sort</span>(<span class="fu">unique</span>(p))</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">max</span>(<span class="fu">abs</span>(<span class="fu">ecdf</span>(p[y <span class="sc">==</span> <span class="dv">1</span>])(x) <span class="sc">-</span> <span class="fu">ecdf</span>(p[y <span class="sc">==</span> <span class="dv">0</span>])(x)))</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>credit_metrics <span class="ot">&lt;-</span> <span class="cf">function</span>(y, p) {</span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>  y <span class="ot">&lt;-</span> <span class="fu">factor</span>(y, <span class="at">levels =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">1</span>)</span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">AUC =</span> <span class="fu">roc_auc_vec</span>(y, p, <span class="at">event_level =</span> <span class="st">"second"</span>),</span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>         <span class="at">Gini =</span> <span class="dv">2</span> <span class="sc">*</span> AUC <span class="sc">-</span> <span class="dv">1</span>,</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>         <span class="at">KS =</span> <span class="fu">ks_vec</span>(<span class="fu">as.integer</span>(y) <span class="sc">-</span> <span class="dv">1</span>, p),</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>         <span class="st">`</span><span class="at">log loss</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">mn_log_loss_vec</span>(y, p, <span class="at">event_level =</span> <span class="st">"second"</span>))</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>score_alone <span class="ot">&lt;-</span> <span class="fu">gam</span>(default <span class="sc">~</span> <span class="fu">s</span>(score), <span class="at">family =</span> binomial, <span class="at">data =</span> train)</span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a><span class="fu">list</span>(<span class="st">`</span><span class="at">policy matrix (25 cells)</span><span class="st">`</span>           <span class="ot">=</span> test<span class="sc">$</span>p_matrix,</span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>     <span class="st">`</span><span class="at">regression tree (up to 25 leaves)</span><span class="st">`</span>  <span class="ot">=</span> <span class="fu">predict</span>(tree, <span class="at">newdata =</span> test),</span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>     <span class="st">`</span><span class="at">score alone</span><span class="st">`</span>                        <span class="ot">=</span> <span class="fu">as.numeric</span>(<span class="fu">predict</span>(score_alone, test, <span class="at">type =</span> <span class="st">"response"</span>)),</span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>     <span class="st">`</span><span class="at">strategic score (score + limit)</span><span class="st">`</span>    <span class="ot">=</span> test<span class="sc">$</span>p_strategic) <span class="sc">|&gt;</span></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">map</span>(\(p) <span class="fu">credit_metrics</span>(test<span class="sc">$</span>default, p)) <span class="sc">|&gt;</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">list_rbind</span>(<span class="at">names_to =</span> <span class="st">"model"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
 <tr class="header">
 <th style="text-align: left;">model</th>
-<th style="text-align: right;">test RMSE</th>
+<th style="text-align: right;">AUC</th>
+<th style="text-align: right;">Gini</th>
+<th style="text-align: right;">KS</th>
+<th style="text-align: right;">log loss</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">policy matrix (25 cells)</td>
-<td style="text-align: right;">219</td>
+<td style="text-align: right;">0.729</td>
+<td style="text-align: right;">0.457</td>
+<td style="text-align: right;">0.378</td>
+<td style="text-align: right;">0.453</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">regression tree (25 leaves)</td>
-<td style="text-align: right;">180</td>
+<td style="text-align: left;">regression tree (up to 25 leaves)</td>
+<td style="text-align: right;">0.740</td>
+<td style="text-align: right;">0.481</td>
+<td style="text-align: right;">0.391</td>
+<td style="text-align: right;">0.448</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">strategic score (GAM)</td>
-<td style="text-align: right;">153</td>
+<td style="text-align: left;">score alone</td>
+<td style="text-align: right;">0.731</td>
+<td style="text-align: right;">0.462</td>
+<td style="text-align: right;">0.399</td>
+<td style="text-align: right;">0.448</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">strategic score (score + limit)</td>
+<td style="text-align: right;">0.735</td>
+<td style="text-align: right;">0.471</td>
+<td style="text-align: right;">0.399</td>
+<td style="text-align: right;">0.447</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>Learning where to cut helps, but a tree is still made of steps. The continuous score removes the steps altogether.</p>
-</section>
-<section id="the-l" class="level2">
-<h2 class="anchored" data-anchor-id="the-l">The L</h2>
-<p>A policy team usually puts decisions in the cells instead of expected values. Say the rule is: when the expected balance is above 600, the client gets the lower credit limit. The empty cells get what a policy team would write there by hand, the decision of the neighbouring cell in the same score band. Drawn the way the committee sees it, as a table with equal cells:</p>
+<p>The differences are small, and the matrix is last on every measure. Two lines stand out. The score alone: the matrix ranks <em>worse</em> than the score it was built from, so cutting the score into five bands throws away more than adding the limit brings back. And the tree: with the same two features and the same number of leaves, just learning where to cut puts it level with the strategic score, ahead on AUC in this split.</p>
+<p>One split of 9,000 test clients could still be luck, so I repeated everything, the score included, on 50 random 70/30 splits:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>decide <span class="ot">&lt;-</span> <span class="cf">function</span>(expected) <span class="fu">if_else</span>(expected <span class="sc">&gt;</span> <span class="dv">600</span>, <span class="st">"lower limit"</span>, <span class="st">"higher limit"</span>)</span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>policy <span class="ot">&lt;-</span> matrix_policy <span class="sc">|&gt;</span></span>
-<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">complete</span>(band_score, band_income) <span class="sc">|&gt;</span></span>
-<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(band_score, band_income) <span class="sc">|&gt;</span></span>
-<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">filled =</span> <span class="fu">is.na</span>(expected),</span>
-<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>         <span class="at">decision =</span> <span class="fu">decide</span>(expected)) <span class="sc">|&gt;</span></span>
-<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(band_score) <span class="sc">|&gt;</span></span>
-<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fill</span>(decision, <span class="at">.direction =</span> <span class="st">"downup"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ungroup</span>() <span class="sc">|&gt;</span></span>
-<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">label =</span> <span class="fu">if_else</span>(filled, <span class="st">"no data"</span>, <span class="fu">format</span>(<span class="fu">round</span>(expected))))</span>
-<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(policy, <span class="fu">aes</span>(band_income, band_score, <span class="at">fill =</span> decision)) <span class="sc">+</span></span>
-<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="fu">aes</span>(<span class="at">alpha =</span> filled), <span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">linewidth =</span> <span class="fl">1.5</span>) <span class="sc">+</span></span>
-<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> label), <span class="at">size =</span> <span class="dv">4</span>) <span class="sc">+</span></span>
-<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_discrete</span>(<span class="at">labels =</span> <span class="fu">band_label</span>(b_income), <span class="at">position =</span> <span class="st">"top"</span>) <span class="sc">+</span></span>
-<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_discrete</span>(<span class="at">labels =</span> <span class="fu">band_label</span>(b_score)) <span class="sc">+</span></span>
-<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"higher limit"</span> <span class="ot">=</span> <span class="st">"#9ecae1"</span>, <span class="st">"lower limit"</span> <span class="ot">=</span> <span class="st">"#fc9272"</span>)) <span class="sc">+</span></span>
-<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_alpha_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">`</span><span class="at">FALSE</span><span class="st">`</span> <span class="ot">=</span> <span class="dv">1</span>, <span class="st">`</span><span class="at">TRUE</span><span class="st">`</span> <span class="ot">=</span> <span class="fl">0.45</span>), <span class="at">guide =</span> <span class="st">"none"</span>) <span class="sc">+</span></span>
-<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"income ($1000s)"</span>, <span class="at">y =</span> <span class="st">"score (credit rating)"</span>, <span class="at">fill =</span> <span class="cn">NULL</span>,</span>
-<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>       <span class="at">subtitle =</span> <span class="st">"expected balance in each cell; above 600 gets the lower limit"</span>) <span class="sc">+</span></span>
-<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
-<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">panel.grid =</span> <span class="fu">element_blank</span>(), <span class="at">legend.position =</span> <span class="st">"bottom"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="index_files/figure-html/unnamed-chunk-8-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The red cells form the L that policy teams know: a staircase down from the top. The highest score bands get the lower limit at almost any income. A middle score band gets it only when income is low, and each step up in score moves the boundary to the right.</p>
-<p>This view hides the band sizes on purpose: every cell looks the same. On the real scale of score and income, the same policy looks like this, with the continuous score’s rule drawn over it as a single cutoff curve:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>test <span class="ot">&lt;-</span> test <span class="sc">|&gt;</span></span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">cell_expected   =</span> <span class="fu">to_cells</span>(test) <span class="sc">|&gt;</span></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>                             <span class="fu">left_join</span>(matrix_policy, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_income"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>                             <span class="fu">pull</span>(expected),</span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>         <span class="at">score_expected  =</span> <span class="fu">as.numeric</span>(<span class="fu">predict</span>(strategic, <span class="at">newdata =</span> test)),</span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>         <span class="at">matrix_decision =</span> <span class="fu">decide</span>(cell_expected),</span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>         <span class="at">score_decision  =</span> <span class="fu">decide</span>(score_expected),</span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>         <span class="at">disagree        =</span> matrix_decision <span class="sc">!=</span> score_decision)</span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>policy_tiles <span class="ot">&lt;-</span> policy <span class="sc">|&gt;</span></span>
-<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">i =</span> <span class="fu">as.integer</span>(band_score), <span class="at">j =</span> <span class="fu">as.integer</span>(band_income),</span>
-<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>         <span class="at">xmin =</span> e_score[i], <span class="at">xmax =</span> e_score[i <span class="sc">+</span> <span class="dv">1</span>],</span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>         <span class="at">ymin =</span> e_income[j], <span class="at">ymax =</span> e_income[j <span class="sc">+</span> <span class="dv">1</span>])</span>
-<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>() <span class="sc">+</span></span>
-<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_rect</span>(<span class="at">data =</span> policy_tiles, <span class="fu">aes</span>(<span class="at">xmin =</span> xmin, <span class="at">xmax =</span> xmax, <span class="at">ymin =</span> ymin, <span class="at">ymax =</span> ymax,</span>
-<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>                                     <span class="at">fill =</span> decision), <span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">alpha =</span> <span class="fl">0.6</span>) <span class="sc">+</span></span>
-<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_contour</span>(<span class="at">data =</span> grid, <span class="fu">aes</span>(score, Income, <span class="at">z =</span> expected), <span class="at">breaks =</span> <span class="dv">600</span>,</span>
-<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>               <span class="at">colour =</span> <span class="st">"black"</span>, <span class="at">linewidth =</span> <span class="dv">1</span>) <span class="sc">+</span></span>
-<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">data =</span> test, <span class="fu">aes</span>(score, Income, <span class="at">shape =</span> disagree), <span class="at">size =</span> <span class="fl">2.4</span>) <span class="sc">+</span></span>
-<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"higher limit"</span> <span class="ot">=</span> <span class="st">"#9ecae1"</span>, <span class="st">"lower limit"</span> <span class="ot">=</span> <span class="st">"#fc9272"</span>),</span>
-<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>                    <span class="at">name =</span> <span class="st">"matrix decision"</span>) <span class="sc">+</span></span>
-<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_shape_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">`</span><span class="at">FALSE</span><span class="st">`</span> <span class="ot">=</span> <span class="dv">1</span>, <span class="st">`</span><span class="at">TRUE</span><span class="st">`</span> <span class="ot">=</span> <span class="dv">19</span>),</span>
-<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>                     <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">"same decision"</span>, <span class="st">"policies disagree"</span>), <span class="at">name =</span> <span class="st">"test clients"</span>) <span class="sc">+</span></span>
-<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"score (credit rating)"</span>, <span class="at">y =</span> <span class="st">"income ($1000s)"</span>,</span>
-<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>       <span class="at">subtitle =</span> <span class="st">"black line: the strategic score's cutoff (expected balance = 600)"</span>) <span class="sc">+</span></span>
-<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>  <span class="fu">coord_cartesian</span>(<span class="at">expand =</span> <span class="cn">FALSE</span>) <span class="sc">+</span></span>
-<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The staircase is a pixelated copy of the curve. The filled points are the test clients who fall between the steps, where the two policies decide differently.</p>
-<p>Which one is right for those clients? Their actual balance tells us:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>test <span class="sc">|&gt;</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(<span class="sc">!</span><span class="fu">is.na</span>(matrix_decision)) <span class="sc">|&gt;</span></span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">actual =</span> <span class="fu">decide</span>(Balance)) <span class="sc">|&gt;</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">clients =</span> <span class="fu">n</span>(),</span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>            <span class="st">`</span><span class="at">matrix right</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">sum</span>(matrix_decision <span class="sc">==</span> actual),</span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>            <span class="st">`</span><span class="at">score right</span><span class="st">`</span>  <span class="ot">=</span> <span class="fu">sum</span>(score_decision <span class="sc">==</span> actual),</span>
-<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>            <span class="at">.by =</span> disagree) <span class="sc">|&gt;</span></span>
-<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">disagree =</span> <span class="fu">if_else</span>(disagree, <span class="st">"policies disagree"</span>, <span class="st">"same decision"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>auc_one_split <span class="ot">&lt;-</span> <span class="cf">function</span>(split) {</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>  tr <span class="ot">&lt;-</span> <span class="fu">training</span>(split); te <span class="ot">&lt;-</span> <span class="fu">testing</span>(split)</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  sm <span class="ot">&lt;-</span> <span class="fu">glm</span>(default <span class="sc">~</span> ., <span class="at">family =</span> binomial, <span class="at">data =</span> <span class="fu">select</span>(tr, default, <span class="fu">starts_with</span>(<span class="st">"PAY"</span>)))</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  sc <span class="ot">&lt;-</span> <span class="cf">function</span>(d) <span class="fu">mutate</span>(d, <span class="at">score =</span> <span class="fu">round</span>(<span class="dv">1000</span> <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">-</span> <span class="fu">predict</span>(sm, d, <span class="at">type =</span> <span class="st">"response"</span>))))</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>  tr <span class="ot">&lt;-</span> <span class="fu">sc</span>(tr); te <span class="ot">&lt;-</span> <span class="fu">sc</span>(te)</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>  bs <span class="ot">&lt;-</span> <span class="fu">bands</span>(tr<span class="sc">$</span>score); bl <span class="ot">&lt;-</span> <span class="fu">bands</span>(tr<span class="sc">$</span>limit)</span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>  cells <span class="ot">&lt;-</span> <span class="cf">function</span>(d) <span class="fu">mutate</span>(d, <span class="at">band_score =</span> <span class="fu">cut</span>(score, bs), <span class="at">band_limit =</span> <span class="fu">cut</span>(limit, bl))</span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>  mat <span class="ot">&lt;-</span> <span class="fu">cells</span>(tr) <span class="sc">|&gt;</span> <span class="fu">summarise</span>(<span class="at">p =</span> <span class="fu">mean</span>(default), <span class="at">.by =</span> <span class="fu">c</span>(band_score, band_limit))</span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>  y <span class="ot">&lt;-</span> <span class="fu">factor</span>(te<span class="sc">$</span>default, <span class="at">levels =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">1</span>)</span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>  auc <span class="ot">&lt;-</span> \(p) <span class="fu">roc_auc_vec</span>(y, <span class="fu">as.numeric</span>(p), <span class="at">event_level =</span> <span class="st">"second"</span>)</span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>  tr_tree <span class="ot">&lt;-</span> <span class="fu">rpart</span>(default <span class="sc">~</span> score <span class="sc">+</span> limit, <span class="at">data =</span> tr, <span class="at">control =</span> <span class="fu">rpart.control</span>(<span class="at">cp =</span> <span class="dv">0</span>, <span class="at">minbucket =</span> <span class="dv">30</span>, <span class="at">xval =</span> <span class="dv">0</span>))</span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a>  tr_tree <span class="ot">&lt;-</span> <span class="fu">prune</span>(tr_tree, <span class="at">cp =</span> tr_tree<span class="sc">$</span>cptable[<span class="fu">max</span>(<span class="fu">which</span>(tr_tree<span class="sc">$</span>cptable[, <span class="st">"nsplit"</span>] <span class="sc">&lt;=</span> <span class="dv">24</span>)), <span class="st">"CP"</span>])</span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(</span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>    <span class="at">matrix      =</span> <span class="fu">auc</span>(<span class="fu">cells</span>(te) <span class="sc">|&gt;</span> <span class="fu">left_join</span>(mat, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_limit"</span>)) <span class="sc">|&gt;</span> <span class="fu">pull</span>(p)),</span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>    <span class="at">tree        =</span> <span class="fu">auc</span>(<span class="fu">predict</span>(tr_tree, <span class="at">newdata =</span> te)),</span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>    <span class="at">score_alone =</span> <span class="fu">auc</span>(<span class="fu">predict</span>(<span class="fu">gam</span>(default <span class="sc">~</span> <span class="fu">s</span>(score), <span class="at">family =</span> binomial, <span class="at">data =</span> tr), te, <span class="at">type =</span> <span class="st">"response"</span>)),</span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>    <span class="at">strategic   =</span> <span class="fu">auc</span>(<span class="fu">predict</span>(<span class="fu">gam</span>(default <span class="sc">~</span> <span class="fu">s</span>(score) <span class="sc">+</span> <span class="fu">s</span>(limit), <span class="at">family =</span> binomial, <span class="at">data =</span> tr), te,</span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a>                          <span class="at">type =</span> <span class="st">"response"</span>)),</span>
+<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a>    <span class="at">more_features =</span> <span class="fu">auc</span>(<span class="fu">predict</span>(<span class="fu">gam</span>(default <span class="sc">~</span> <span class="fu">s</span>(score) <span class="sc">+</span> <span class="fu">s</span>(limit) <span class="sc">+</span> <span class="fu">s</span>(util) <span class="sc">+</span> <span class="fu">s</span>(age) <span class="sc">+</span> education,</span>
+<span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>                                    <span class="at">family =</span> binomial, <span class="at">data =</span> tr), te, <span class="at">type =</span> <span class="st">"response"</span>)))</span>
+<span id="cb13-21"><a href="#cb13-21" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb13-22"><a href="#cb13-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb13-24"><a href="#cb13-24" aria-hidden="true" tabindex="-1"></a>runs <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">50</span>, \(i) <span class="fu">auc_one_split</span>(<span class="fu">initial_split</span>(clients, <span class="at">prop =</span> <span class="fl">0.70</span>))) <span class="sc">|&gt;</span> <span class="fu">list_rbind</span>()</span>
+<span id="cb13-25"><a href="#cb13-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-26"><a href="#cb13-26" aria-hidden="true" tabindex="-1"></a>runs <span class="sc">|&gt;</span></span>
+<span id="cb13-27"><a href="#cb13-27" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(<span class="fu">everything</span>(), <span class="at">names_to =</span> <span class="st">"model"</span>, <span class="at">values_to =</span> <span class="st">"AUC"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb13-28"><a href="#cb13-28" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="st">`</span><span class="at">mean test AUC</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">mean</span>(AUC), <span class="at">.by =</span> model) <span class="sc">|&gt;</span></span>
+<span id="cb13-29"><a href="#cb13-29" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="st">`</span><span class="at">splits where it beats the matrix</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">map_int</span>(model, \(m) <span class="fu">sum</span>(runs[[m]] <span class="sc">&gt;</span> runs<span class="sc">$</span>matrix))) <span class="sc">|&gt;</span></span>
+<span id="cb13-30"><a href="#cb13-30" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
 <tr class="header">
-<th style="text-align: left;">disagree</th>
-<th style="text-align: right;">clients</th>
-<th style="text-align: right;">matrix right</th>
-<th style="text-align: right;">score right</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">same decision</td>
-<td style="text-align: right;">113</td>
-<td style="text-align: right;">108</td>
-<td style="text-align: right;">108</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">policies disagree</td>
-<td style="text-align: right;">7</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">5</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>Where the two policies agree, they’re right or wrong together. Only 7 test clients fall between the steps, and for those the continuous score picks the decision their actual balance supports more often than the matrix does. It’s a small number here, because this is a small sample with one cutoff. In a portfolio of millions, the strip between the staircase and the curve is a lot of clients.</p>
-</section>
-<section id="out-of-sample-the-errors" class="level2">
-<h2 class="anchored" data-anchor-id="out-of-sample-the-errors">Out of sample: the errors</h2>
-<p>Back to expected values. On the test set:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>test <span class="sc">|&gt;</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(<span class="fu">c</span>(cell_expected, score_expected), <span class="at">names_to =</span> <span class="st">"policy"</span>, <span class="at">values_to =</span> <span class="st">"pred"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">policy =</span> <span class="fu">recode</span>(policy, <span class="at">cell_expected =</span> <span class="st">"matrix"</span>, <span class="at">score_expected =</span> <span class="st">"strategic score"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">RMSE =</span> <span class="fu">rmse_vec</span>(Balance, pred), <span class="at">MAE =</span> <span class="fu">mae_vec</span>(Balance, pred),</span>
-<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>            <span class="at">R2 =</span> <span class="fu">rsq_vec</span>(Balance, pred), <span class="at">.by =</span> policy) <span class="sc">|&gt;</span></span>
-<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: left;">policy</th>
-<th style="text-align: right;">RMSE</th>
-<th style="text-align: right;">MAE</th>
-<th style="text-align: right;">R2</th>
+<th style="text-align: left;">model</th>
+<th style="text-align: right;">mean test AUC</th>
+<th style="text-align: right;">splits where it beats the matrix</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">matrix</td>
-<td style="text-align: right;">218.76</td>
-<td style="text-align: right;">146.72</td>
-<td style="text-align: right;">0.79</td>
+<td style="text-align: right;">0.734</td>
+<td style="text-align: right;">0</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">strategic score</td>
-<td style="text-align: right;">152.83</td>
-<td style="text-align: right;">94.78</td>
-<td style="text-align: right;">0.90</td>
+<td style="text-align: left;">tree</td>
+<td style="text-align: right;">0.747</td>
+<td style="text-align: right;">50</td>
 </tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>Plotted against the actual balance, the matrix’s predictions sit on horizontal lines, one per cell: clients with very different balances get the same number. The continuous score follows the diagonal.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>test <span class="sc">|&gt;</span></span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">pivot_longer</span>(<span class="fu">c</span>(cell_expected, score_expected), <span class="at">names_to =</span> <span class="st">"policy"</span>, <span class="at">values_to =</span> <span class="st">"predicted"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">policy =</span> <span class="fu">recode</span>(policy, <span class="at">cell_expected =</span> <span class="st">"Policy matrix (5 x 5)"</span>,</span>
-<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>                         <span class="at">score_expected =</span> <span class="st">"Strategic score (GAM)"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(Balance, predicted)) <span class="sc">+</span></span>
-<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_abline</span>(<span class="at">slope =</span> <span class="dv">1</span>, <span class="at">intercept =</span> <span class="dv">0</span>, <span class="at">colour =</span> <span class="st">"red"</span>) <span class="sc">+</span></span>
-<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.4</span>) <span class="sc">+</span></span>
-<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>policy) <span class="sc">+</span></span>
-<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"actual balance (test set)"</span>, <span class="at">y =</span> <span class="st">"predicted balance"</span>) <span class="sc">+</span></span>
-<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="index_files/figure-html/unnamed-chunk-12-1.png" class="img-fluid figure-img" width="864"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The matrix doesn’t lose because it overfits. Its error on the training clients (211) is already above the continuous score’s error on the test clients. It loses because of the resolution: the detail inside each box is thrown away before the model ever sees it.</p>
-<p>One split of 120 test clients could be luck, so I repeated the whole procedure, bands and cell means included, on 200 random 70/30 splits:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>evaluate <span class="ot">&lt;-</span> <span class="cf">function</span>(split) {</span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>  tr <span class="ot">&lt;-</span> <span class="fu">training</span>(split); te <span class="ot">&lt;-</span> <span class="fu">testing</span>(split)</span>
-<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  bs <span class="ot">&lt;-</span> <span class="fu">bands</span>(tr<span class="sc">$</span>score); bi <span class="ot">&lt;-</span> <span class="fu">bands</span>(tr<span class="sc">$</span>Income)</span>
-<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  cells <span class="ot">&lt;-</span> <span class="cf">function</span>(d) <span class="fu">mutate</span>(d, <span class="at">band_score =</span> <span class="fu">cut</span>(score, bs), <span class="at">band_income =</span> <span class="fu">cut</span>(Income, bi))</span>
-<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>  mat <span class="ot">&lt;-</span> <span class="fu">cells</span>(tr) <span class="sc">|&gt;</span> <span class="fu">summarise</span>(<span class="at">pred =</span> <span class="fu">mean</span>(Balance), <span class="at">.by =</span> <span class="fu">c</span>(band_score, band_income))</span>
-<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>  p_mat <span class="ot">&lt;-</span> <span class="fu">cells</span>(te) <span class="sc">|&gt;</span> <span class="fu">left_join</span>(mat, <span class="at">by =</span> <span class="fu">c</span>(<span class="st">"band_score"</span>, <span class="st">"band_income"</span>)) <span class="sc">|&gt;</span> <span class="fu">pull</span>(pred)</span>
-<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>  p_gam <span class="ot">&lt;-</span> <span class="fu">predict</span>(<span class="fu">gam</span>(Balance <span class="sc">~</span> <span class="fu">s</span>(score) <span class="sc">+</span> <span class="fu">s</span>(Income), <span class="at">data =</span> tr), <span class="at">newdata =</span> te)</span>
-<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tibble</span>(<span class="at">matrix =</span> <span class="fu">rmse_vec</span>(te<span class="sc">$</span>Balance, p_mat), <span class="at">strategic =</span> <span class="fu">rmse_vec</span>(te<span class="sc">$</span>Balance, p_gam),</span>
-<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>         <span class="at">empty =</span> <span class="fu">sum</span>(<span class="fu">is.na</span>(p_mat)))</span>
-<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>runs <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">200</span>, \(i) <span class="fu">evaluate</span>(<span class="fu">initial_split</span>(credit, <span class="at">prop =</span> <span class="fl">0.70</span>))) <span class="sc">|&gt;</span> <span class="fu">list_rbind</span>()</span>
-<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>runs <span class="sc">|&gt;</span></span>
-<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="st">`</span><span class="at">mean RMSE, matrix</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">mean</span>(matrix), <span class="st">`</span><span class="at">mean RMSE, strategic</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">mean</span>(strategic),</span>
-<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>            <span class="st">`</span><span class="at">splits the strategic score wins</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">sum</span>(strategic <span class="sc">&lt;</span> matrix),</span>
-<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a>            <span class="st">`</span><span class="at">test clients in an empty cell</span><span class="st">`</span> <span class="ot">=</span> <span class="fu">sum</span>(empty)) <span class="sc">|&gt;</span></span>
-<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 17%">
-<col style="width: 20%">
-<col style="width: 31%">
-<col style="width: 29%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: right;">mean RMSE, matrix</th>
-<th style="text-align: right;">mean RMSE, strategic</th>
-<th style="text-align: right;">splits the strategic score wins</th>
-<th style="text-align: right;">test clients in an empty cell</th>
-</tr>
-</thead>
-<tbody>
 <tr class="odd">
-<td style="text-align: right;">222</td>
-<td style="text-align: right;">147</td>
-<td style="text-align: right;">200</td>
-<td style="text-align: right;">65</td>
+<td style="text-align: left;">score_alone</td>
+<td style="text-align: right;">0.739</td>
+<td style="text-align: right;">49</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">strategic</td>
+<td style="text-align: right;">0.744</td>
+<td style="text-align: right;">50</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">more_features</td>
+<td style="text-align: right;">0.757</td>
+<td style="text-align: right;">50</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>The continuous score wins in every split. The clients who fell into an empty cell got no prediction from the matrix, and <code>yardstick</code> drops those rows, which flatters the matrix slightly.</p>
+<p>Every alternative beats the matrix in nearly every split, even the score alone. The gaps are small, but they’re always on the same side. Among the two-feature models, the learned tree comes out slightly ahead of the strategic score on average. On this data, where the cuts go matters more than whether there are cuts at all: the matrix’s cuts are fixed in advance, and its limit cuts are the same in every score band.</p>
 </section>
-<section id="the-third-feature" class="level2">
-<h2 class="anchored" data-anchor-id="the-third-feature">The third feature</h2>
-<p>The second limit is the number of features. Adding <code>Age</code> to the continuous score is one more term:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>strategic_age <span class="ot">&lt;-</span> <span class="fu">gam</span>(Balance <span class="sc">~</span> <span class="fu">s</span>(score) <span class="sc">+</span> <span class="fu">s</span>(Income) <span class="sc">+</span> <span class="fu">s</span>(Age), <span class="at">data =</span> train)</span>
-<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="fu">rmse_vec</span>(test<span class="sc">$</span>Balance, <span class="fu">predict</span>(strategic_age, <span class="at">newdata =</span> test))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>[1] 153.2589</code></pre>
-</div>
-</div>
-<p>In the matrix, age means a cube of 5 × 5 × 5 = 125 cells. With 280 training clients that’s about two clients per cell, most cells too thin to trust and many empty. That’s why matrices stop at two features: not because the third doesn’t matter, but because the format can’t hold it.</p>
-<p>Here age turns out not to help: the test error barely moves. That’s a useful answer too, and it took one line to get.</p>
+<section id="the-features-a-matrix-cant-hold" class="level2">
+<h2 class="anchored" data-anchor-id="the-features-a-matrix-cant-hold">The features a matrix can’t hold</h2>
+<p>The last line of that table is where most of the gain is. It’s the strategic score with three more features that aren’t in the repayment-history score: how much of the limit the client is using, age and education. (I leave out sex and marital status, which many jurisdictions forbid in credit decisions.)</p>
+<p>For a GAM, each new feature is one more term. For a matrix, a third feature means a cube of 5 × 5 × 5 = 125 cells, and a fourth means 625. Each cell needs enough clients for a stable default rate, so a matrix stops at two features. That’s a limit of the format, not a sign that the other features don’t matter. Here they add more than twice as much AUC as going continuous on the same two features does.</p>
 </section>
 <section id="what-this-means-for-the-policy-team" class="level2">
 <h2 class="anchored" data-anchor-id="what-this-means-for-the-policy-team">What this means for the policy team</h2>
 <p>Nothing has to be thrown away. The matrix’s real strength is that anyone can read it, and that can be kept as a view of the model instead of the model itself:</p>
 <ul>
-<li>Fit the continuous score on all the features that matter.</li>
-<li>Show it the way the team is used to: each term’s curve (<code>plot(strategic)</code>), or a matrix filled with the score’s predictions at the cell centres, if a table is what the committee reads.</li>
-<li>Make decisions with the full-resolution score, so the clients between the steps get the decision their data supports.</li>
+<li>Fit the strategic score on all the features that matter, not only the two that fit on a page.</li>
+<li>Show it the way the committee is used to: each term’s curve (<code>plot(strategic)</code>), or a score × limit table filled with the model’s predictions, if a table is what the committee reads.</li>
+<li>Make decisions with the full-resolution score.</li>
 </ul>
-<p>Monitoring also gets simpler. Instead of the volume and rate of every cell, you follow one score’s distribution and calibration, and when the data changes you refit instead of moving cut points by hand.</p>
+<p>Monitoring also gets simpler. Instead of the volume and default rate of every cell, you follow one score’s distribution and calibration, and when the portfolio changes you refit instead of moving cut points by hand.</p>
 </section>
 <section id="conclusion" class="level2">
 <h2 class="anchored" data-anchor-id="conclusion">Conclusion</h2>
-<p>A policy matrix is a model: a lookup table fitted on data, with two features and a resolution of a few boxes per axis. Drawn next to a continuous score on the same features, it’s the same picture in big pixels, and its L-shaped staircase is a rough copy of the continuous cutoff curve. On held-out data, the full-resolution version makes clearly smaller errors, and it can take more features without running out of clients per cell.</p>
-<p>These are 400 clients and one target. Before replacing a production matrix, run the same comparison on your own portfolio, with the target and the decision rule your policy actually uses.</p>
+<p>A credit policy matrix is a model: a 25-leaf tree with fixed cuts and two features. Drawn at full resolution, the same model is a smooth surface, and its L-shaped staircase becomes one cutoff curve. On 30,000 card clients, the full-resolution version ranks a little better in every split, and so does a tree that learns its own cuts. The matrix even ranks worse than the score it was built from. The bigger cost of the matrix is the features it can’t hold.</p>
+<p>This is one dataset, one target and one cutoff. Before replacing a production matrix, run the same comparison on your own portfolio, with the score and the decision rule your policy actually uses.</p>
 
 
 </section>

@@ -22,13 +22,10 @@
 
 
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/thumbnail.png" class="img-fluid"></p>
-<p>Credit policy teams have written policies as matrices for decades. A risk score goes on one axis and a second variable, such as income, goes on the other. Each cell holds an expected value or a decision. The matrix is easy to read and easy to explain, and that’s why it lasts.</p>
-<p>My point in this post is that <strong>a policy matrix is already a machine learning model</strong>. It takes features in and returns a prediction, and its numbers are estimated from data. It’s just a model with very low resolution, 5 × 5 boxes, restricted to two features, with box edges that someone chose by hand. Seen that way, the question isn’t “matrix or model?”. It’s “how much resolution do we want, and how many features?”.</p>
-<p>Below I build a matrix the usual way, draw the same picture at full resolution with a continuous score, look at the L-shaped decision region policy teams know well, and then compare both on data neither has seen.</p>
-<section id="data" class="level2">
-<h2 class="anchored" data-anchor-id="data">Data</h2>
-<p>The <code>Credit</code> data from the ISLR package has 400 credit card holders. The target is <code>Balance</code>, the average card balance. <code>Rating</code> is a credit rating and plays the role of the original score. <code>Income</code> (thousands of dollars) is the second axis, and <code>Age</code> waits for later.</p>
+<p>If you’ve worked on a credit policy team, you’ve seen a table like this one. A risk score goes on one axis, a second variable on the other, and each cell holds a default rate and a decision.</p>
 <div class="cell">
+<details class="code-fold">
+<summary>Setup: data, train/test split and the score</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">library</span>(tidyverse)</span>
@@ -43,56 +40,223 @@ background-color: null;
 font-style: inherit;">library</span>(mgcv)</span>
 <span id="cb1-5"><span class="fu" style="color: #4758AB;
 background-color: null;
+font-style: inherit;">library</span>(rpart)</span>
+<span id="cb1-6"><span class="fu" style="color: #4758AB;
+background-color: null;
 font-style: inherit;">library</span>(patchwork)</span>
-<span id="cb1-6"></span>
-<span id="cb1-7">credit <span class="ot" style="color: #003B4F;
+<span id="cb1-7"></span>
+<span id="cb1-8"><span class="co" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">&lt;-</span> ISLR<span class="sc" style="color: #5E5E5E;
+font-style: inherit;"># Default of credit card clients (Yeh &amp; Lien, 2009), UCI Machine Learning Repository, CC BY 4.0</span></span>
+<span id="cb1-9">zip <span class="ot" style="color: #003B4F;
 background-color: null;
-font-style: inherit;">::</span>Credit <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tempfile</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fileext =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">".zip"</span>)</span>
+<span id="cb1-10"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">download.file</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"https://archive.ics.uci.edu/static/public/350/default+of+credit+card+clients.zip"</span>,</span>
+<span id="cb1-11">              zip, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"wb"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">quiet =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>)</span>
+<span id="cb1-12">xls <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">unzip</span>(zip, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">exdir =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tempdir</span>())</span>
+<span id="cb1-13"></span>
+<span id="cb1-14">clients <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> readxl<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">read_excel</span>(xls, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">skip =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb1-8">  <span class="fu" style="color: #4758AB;
+<span id="cb1-15">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">as_tibble</span>() <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">transmute</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb1-9">  <span class="fu" style="color: #4758AB;
+font-style: inherit;">default   =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">select</span>(Balance, <span class="at" style="color: #657422;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">score =</span> Rating, Income, Age)</span>
-<span id="cb1-10"></span>
-<span id="cb1-11"><span class="fu" style="color: #4758AB;
+font-style: inherit;">default payment next month</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span>,</span>
+<span id="cb1-16">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">limit     =</span> LIMIT_BAL <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1000</span>,</span>
+<span id="cb1-17">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">age       =</span> AGE,</span>
+<span id="cb1-18">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">education =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pmin</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pmax</span>(EDUCATION, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>,</span>
+<span id="cb1-19">                               <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"graduate school"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"university"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"high school"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"other"</span>)),</span>
+<span id="cb1-20">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">util      =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pmin</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pmax</span>(BILL_AMT1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> LIMIT_BAL, <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>), <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>),</span>
+<span id="cb1-21">            <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">across</span>(PAY_0<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span>PAY_6),</span>
+<span id="cb1-22">            <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">across</span>(PAY_AMT1<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span>PAY_AMT6, log1p))</span>
+<span id="cb1-23"></span>
+<span id="cb1-24"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">123</span>)</span>
-<span id="cb1-12">split <span class="ot" style="color: #003B4F;
+<span id="cb1-25">split <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">initial_split</span>(credit, <span class="at" style="color: #657422;
+font-style: inherit;">initial_split</span>(clients, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">prop =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.70</span>)</span>
-<span id="cb1-13">train <span class="ot" style="color: #003B4F;
+<span id="cb1-26">train <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">training</span>(split)</span>
-<span id="cb1-14">test  <span class="ot" style="color: #003B4F;
+<span id="cb1-27">test  <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">testing</span>(split)</span></code></pre></div></div>
+font-style: inherit;">testing</span>(split)</span>
+<span id="cb1-28"></span>
+<span id="cb1-29"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># the "original score": repayment history -&gt; probability of default -&gt; 0 to 1000, higher is safer</span></span>
+<span id="cb1-30">score_model <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">glm</span>(default <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> ., <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">family =</span> binomial,</span>
+<span id="cb1-31">                   <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(train, default, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">starts_with</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"PAY"</span>)))</span>
+<span id="cb1-32">add_score <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(d) {</span>
+<span id="cb1-33">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(d, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1000</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(score_model, d, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"response"</span>))))</span>
+<span id="cb1-34">}</span>
+<span id="cb1-35">train <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">add_score</span>(train)</span>
+<span id="cb1-36">test  <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">add_score</span>(test)</span></code></pre></div></div>
+</details>
 </div>
-<p>Everything is fitted on the 280 training clients. The 120 test clients are used only to evaluate.</p>
-</section>
-<section id="the-matrix-built-the-usual-way" class="level2">
-<h2 class="anchored" data-anchor-id="the-matrix-built-the-usual-way">The matrix, built the usual way</h2>
-<p>Cut score and income into 5 bands each at the training quintiles, cross them, and give each cell the mean balance of the training clients inside it. The outer bands are open-ended, so a new client outside the training range still lands in a cell.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">bands <span class="ot" style="color: #003B4F;
 background-color: null;
@@ -142,20 +306,20 @@ background-color: null;
 font-style: inherit;">Inf</span>)</span>
 <span id="cb2-4">  b</span>
 <span id="cb2-5">}</span>
-<span id="cb2-6">b_score  <span class="ot" style="color: #003B4F;
+<span id="cb2-6">b_score <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">bands</span>(train<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>score)</span>
-<span id="cb2-7">b_income <span class="ot" style="color: #003B4F;
+<span id="cb2-7">b_limit <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">bands</span>(train<span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">$</span>Income)</span>
+font-style: inherit;">$</span>limit)</span>
 <span id="cb2-8"></span>
 <span id="cb2-9">to_cells <span class="ot" style="color: #003B4F;
 background-color: null;
@@ -169,14 +333,14 @@ font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">band_score  =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">band_score =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">cut</span>(score, b_score),</span>
 <span id="cb2-11">              <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">band_income =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">band_limit =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">cut</span>(Income, b_income))</span>
+font-style: inherit;">cut</span>(limit, b_limit))</span>
 <span id="cb2-12">}</span>
 <span id="cb2-13"></span>
 <span id="cb2-14">matrix_policy <span class="ot" style="color: #003B4F;
@@ -190,9 +354,9 @@ font-style: inherit;">|&gt;</span></span>
 background-color: null;
 font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">expected =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">default_rate =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">mean</span>(Balance), <span class="at" style="color: #657422;
+font-style: inherit;">mean</span>(default), <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">clients =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -200,424 +364,39 @@ font-style: inherit;">n</span>(), <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">.by =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">c</span>(band_score, band_income))</span>
-<span id="cb2-16"></span>
-<span id="cb2-17">matrix_policy <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">c</span>(band_score, band_limit)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb2-18">  <span class="fu" style="color: #4758AB;
+<span id="cb2-16">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">arrange</span>(band_income) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb2-19">  <span class="fu" style="color: #4758AB;
+font-style: inherit;">decision =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">pivot_wider</span>(<span class="at" style="color: #657422;
+font-style: inherit;">if_else</span>(default_rate <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">id_cols =</span> band_score, <span class="at" style="color: #657422;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">names_from =</span> band_income, <span class="at" style="color: #657422;
+font-style: inherit;">0.15</span>, <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">values_from =</span> expected) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"decline"</span>, <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb2-20">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(band_score) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb2-21">  knitr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 15%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 16%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">band_score</th>
-<th style="text-align: right;">(-Inf,20.1]</th>
-<th style="text-align: right;">(20.1,28.1]</th>
-<th style="text-align: right;">(28.1,41.4]</th>
-<th style="text-align: right;">(41.4,66.1]</th>
-<th style="text-align: right;">(66.1, Inf]</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">(-Inf,227]</td>
-<td style="text-align: right;">23</td>
-<td style="text-align: right;">31</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">52</td>
-<td style="text-align: right;">NA</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">(227,303]</td>
-<td style="text-align: right;">357</td>
-<td style="text-align: right;">196</td>
-<td style="text-align: right;">226</td>
-<td style="text-align: right;">125</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">(303,381]</td>
-<td style="text-align: right;">682</td>
-<td style="text-align: right;">665</td>
-<td style="text-align: right;">496</td>
-<td style="text-align: right;">317</td>
-<td style="text-align: right;">56</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">(381,469]</td>
-<td style="text-align: right;">981</td>
-<td style="text-align: right;">957</td>
-<td style="text-align: right;">969</td>
-<td style="text-align: right;">710</td>
-<td style="text-align: right;">337</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">(469, Inf]</td>
-<td style="text-align: right;">NA</td>
-<td style="text-align: right;">NA</td>
-<td style="text-align: right;">1129</td>
-<td style="text-align: right;">1110</td>
-<td style="text-align: right;">1061</td>
-</tr>
-</tbody>
-</table>
+font-style: inherit;">"approve"</span>))</span></code></pre></div></div>
 </div>
-</div>
-<p>Rows are score bands, columns are income bands. This table is a fitted model. In machine learning terms it’s a regression tree with 25 leaves whose splits were fixed in advance instead of learned: the prediction is the training mean of the leaf the client falls into. Three cells are empty because no training client has the lowest score with the highest income, or the highest score with one of the two lowest incomes. A client who lands there gets no answer.</p>
-</section>
-<section id="the-same-picture-at-full-resolution" class="level2">
-<h2 class="anchored" data-anchor-id="the-same-picture-at-full-resolution">The same picture at full resolution</h2>
-<p>The continuous version uses the same two features. A GAM fits one smooth curve for score and one for income, and adds them:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">strategic <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gam</span>(Balance <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">s</span>(score) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">s</span>(Income), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> train)</span></code></pre></div></div>
-</div>
-<p>Now draw both models on the score × income plane, with the same colour scale. The matrix is the GAM’s picture at 5 × 5 pixels.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">edges <span class="ot" style="color: #003B4F;
+<details class="code-fold">
+<summary>Plot the policy table</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">band_label <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
-font-style: inherit;">function</span>(b, x) { b[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>] <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">min</span>(x); b[<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">length</span>(b)] <span class="ot" style="color: #003B4F;
+font-style: inherit;">function</span>(b) {</span>
+<span id="cb3-2">  b <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">max</span>(x); b }</span>
-<span id="cb4-2">e_score  <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">edges</span>(b_score, credit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>score)</span>
-<span id="cb4-3">e_income <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">edges</span>(b_income, credit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Income)</span>
-<span id="cb4-4"></span>
-<span id="cb4-5">tiles <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> matrix_policy <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb4-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">i =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.integer</span>(band_score), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">j =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.integer</span>(band_income),</span>
-<span id="cb4-7">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">xmin =</span> e_score[i], <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">xmax =</span> e_score[i <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>],</span>
-<span id="cb4-8">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ymin =</span> e_income[j], <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ymax =</span> e_income[j <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>])</span>
-<span id="cb4-9"></span>
-<span id="cb4-10">grid <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">expand_grid</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">score  =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">min</span>(credit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>score), <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">max</span>(credit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>score), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">length.out =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">200</span>),</span>
-<span id="cb4-11">                    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">Income =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">min</span>(credit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Income), <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">max</span>(credit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Income), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">length.out =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">200</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb4-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">expected =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.numeric</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(strategic, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">newdata =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">pick</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">everything</span>()))))</span>
-<span id="cb4-13"></span>
-<span id="cb4-14">balance_fill <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_fill_gradient2</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">low =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"darkred"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mid =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#ddddaa"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">high =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"midnightblue"</span>,</span>
-<span id="cb4-15">                                     <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">midpoint =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">600</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">limits =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">300</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1700</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">oob =</span> scales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span>squish,</span>
-<span id="cb4-16">                                     <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"expected</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">\n</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">balance"</span>)</span>
-<span id="cb4-17">plane <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">list</span>(balance_fill, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"score (credit rating)"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"income ($1000s)"</span>),</span>
-<span id="cb4-18">              <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">coord_cartesian</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">expand =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>), <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>())</span>
-<span id="cb4-19"></span>
-<span id="cb4-20">p_matrix <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(tiles) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_rect</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">xmin =</span> xmin, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">xmax =</span> xmax, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ymin =</span> ymin, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ymax =</span> ymax, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> expected),</span>
-<span id="cb4-22">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-23">  plane <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggtitle</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Policy matrix: 5 x 5 pixels"</span>)</span>
-<span id="cb4-24">p_gam <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(grid, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(score, Income, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> expected)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-25">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_raster</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-26">  plane <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggtitle</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Strategic score: full resolution"</span>)</span>
-<span id="cb4-27"></span>
-<span id="cb4-28">p_matrix <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> p_gam <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">plot_layout</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">guides =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"collect"</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="960"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>The two pictures say the same thing: balance grows with the score and, for a given score, falls with income. The matrix says it in blocks, and inside each block every client gets the same number. The bands are cut at quintiles, so they are narrow where clients are dense and very wide at the edges. The two white corners are the empty cells.</p>
-</section>
-<section id="the-matrix-is-a-tree-with-25-leaves" class="level2">
-<h2 class="anchored" data-anchor-id="the-matrix-is-a-tree-with-25-leaves">The matrix is a tree with 25 leaves</h2>
-<p>A decision tree splits the clients with yes-or-no questions and predicts the mean of each final group, its leaf. The matrix does exactly that. The first question is “which score band?”, which splits the clients five ways. Inside each score band, the second question is “which income band?”. That gives 25 leaves, and each leaf predicts the mean balance of its training clients. Each row of the matrix is a branch, and each cell is a leaf:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">band_label <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(b, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>) {</span>
-<span id="cb5-2">  b <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(b, digits); k <span class="ot" style="color: #003B4F;
+font-style: inherit;">round</span>(b); k <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -626,7 +405,7 @@ background-color: null;
 font-style: inherit;">-</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span></span>
-<span id="cb5-3">  <span class="fu" style="color: #4758AB;
+<span id="cb3-3">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">c</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -655,30 +434,210 @@ background-color: null;
 font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"over"</span>, b[k]))</span>
-<span id="cb5-4">}</span>
-<span id="cb5-5"></span>
-<span id="cb5-6">leaves <span class="ot" style="color: #003B4F;
+<span id="cb3-4">}</span>
+<span id="cb3-5">decision_fill <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_fill_manual</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">approve =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#9ecae1"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">decline =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#fc9272"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">name =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>)</span>
+<span id="cb3-6"></span>
+<span id="cb3-7"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(matrix_policy, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(band_limit, band_score, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fill =</span> decision)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-8">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_tile</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-9">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> scales<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">percent</span>(default_rate, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">accuracy =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.1</span>)), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.2</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_discrete</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">band_label</span>(b_limit), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">position =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"top"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_y_discrete</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">band_label</span>(b_score)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-12">  decision_fill <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"credit limit (NT$ thousands)"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"score"</span>,</span>
+<span id="cb3-14">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"default rate of the training clients in each cell; decline above 15%"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-15">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb3-16">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">panel.grid =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">element_blank</span>(), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bottom"</span>)</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-3-1.png" class="img-fluid figure-img" width="720"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>The red cells form the L: decline the two lowest score bands at any limit, and decline the lowest-limit column unless the score is in the top band. Everyone else is approved.</p>
+<p>The data is the <a href="https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients">default of credit card clients</a> dataset: 30,000 card holders of a Taiwanese bank in 2005 (also <a href="https://www.kaggle.com/datasets/uciml/default-of-credit-card-clients-dataset">on Kaggle</a>). The target is default on the next month’s payment, which 22.1% of the clients did. The dataset has no bureau score, so I built one the way a scoring team would: a logistic regression on six months of repayment status and payment amounts, scaled from 0 to 1000 so that higher is safer. It stands in for whatever score your team already has. The second axis is the credit limit. Everything is fitted on 70% of the clients, and the other 30% are kept aside as the test set.</p>
+<p>My point in this post is that <strong>this table is already a machine learning model</strong>. It takes features in, returns a probability of default, and its numbers are estimated from data. It’s a model with a very low resolution, 5 × 5 boxes, and it can use only two features. Seen that way, the question isn’t “matrix or model?”. It’s “how much resolution do we want, and how many features?”.</p>
+<section id="the-matrix-is-a-tree-with-25-leaves" class="level2">
+<h2 class="anchored" data-anchor-id="the-matrix-is-a-tree-with-25-leaves">The matrix is a tree with 25 leaves</h2>
+<p>A decision tree splits the clients with yes-or-no questions and predicts the default rate of each final group, its leaf. The matrix does exactly that. The first question is “which score band?”, which splits the clients five ways. Inside each score band, the second question is “which limit band?”. That gives 25 leaves. Each row of the table is a branch, and each cell is a leaf:</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the matrix as a tree</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">pd_fill <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_fill_gradient2</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">low =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2166ac"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">mid =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#f7f7f7"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">high =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#b2182b"</span>,</span>
+<span id="cb4-2">                                <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">midpoint =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.15</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">limits =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">oob =</span> scales<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span>squish,</span>
+<span id="cb4-3">                                <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> scales<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span>percent, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"default</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">\n</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">rate"</span>)</span>
+<span id="cb4-4"></span>
+<span id="cb4-5">leaves <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> matrix_policy <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb5-7">  <span class="fu" style="color: #4758AB;
+<span id="cb4-6">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">complete</span>(band_score, band_income) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb5-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(band_score, band_income) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">arrange</span>(band_score, band_limit) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb5-9">  <span class="fu" style="color: #4758AB;
+<span id="cb4-7">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">filled =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.na</span>(expected), <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -687,7 +646,7 @@ background-color: null;
 font-style: inherit;">i =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">as.integer</span>(band_score))</span>
-<span id="cb5-10">branches <span class="ot" style="color: #003B4F;
+<span id="cb4-8">branches <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> leaves <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -702,20 +661,20 @@ background-color: null;
 font-style: inherit;">.by =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">c</span>(i, band_score))</span>
-<span id="cb5-11">root_x <span class="ot" style="color: #003B4F;
+<span id="cb4-9">root_x <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mean</span>(leaves<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>x)</span>
-<span id="cb5-12"></span>
-<span id="cb5-13"><span class="fu" style="color: #4758AB;
+<span id="cb4-10"></span>
+<span id="cb4-11"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">ggplot</span>() <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-14">  <span class="fu" style="color: #4758AB;
+<span id="cb4-12">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_segment</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -740,7 +699,7 @@ background-color: null;
 font-style: inherit;">"grey50"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-15">  <span class="fu" style="color: #4758AB;
+<span id="cb4-13">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_segment</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -767,7 +726,7 @@ background-color: null;
 font-style: inherit;">"grey70"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-16">  <span class="fu" style="color: #4758AB;
+<span id="cb4-14">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_tile</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -777,7 +736,7 @@ font-style: inherit;">aes</span>(x, <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">fill =</span> expected), <span class="at" style="color: #657422;
+font-style: inherit;">fill =</span> default_rate), <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">width =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
@@ -788,7 +747,7 @@ background-color: null;
 font-style: inherit;">0.25</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-17">  <span class="fu" style="color: #4758AB;
+<span id="cb4-15">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_text</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -800,16 +759,16 @@ font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.25</span>, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">label =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">label =</span> scales<span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">if_else</span>(filled, <span class="st" style="color: #20794D;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">"-"</span>, <span class="fu" style="color: #4758AB;
+font-style: inherit;">percent</span>(default_rate, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">format</span>(<span class="fu" style="color: #4758AB;
+font-style: inherit;">accuracy =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">round</span>(expected)))),</span>
-<span id="cb5-18">            <span class="at" style="color: #657422;
+font-style: inherit;">1</span>)),</span>
+<span id="cb4-16">            <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">size =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
@@ -824,7 +783,7 @@ background-color: null;
 font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-19">  <span class="fu" style="color: #4758AB;
+<span id="cb4-17">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_label</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -840,7 +799,8 @@ font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"score"</span>, <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">band_label</span>(b_score)[i])), <span class="at" style="color: #657422;
+font-style: inherit;">band_label</span>(b_score)[i])),</span>
+<span id="cb4-18">             <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
@@ -851,7 +811,7 @@ background-color: null;
 font-style: inherit;">"white"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-20">  <span class="fu" style="color: #4758AB;
+<span id="cb4-19">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">annotate</span>(<span class="st" style="color: #20794D;
 background-color: null;
@@ -876,7 +836,7 @@ background-color: null;
 font-style: inherit;">"white"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-21">  <span class="fu" style="color: #4758AB;
+<span id="cb4-20">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">annotate</span>(<span class="st" style="color: #20794D;
 background-color: null;
@@ -907,7 +867,7 @@ background-color: null;
 font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"grey40"</span>,</span>
-<span id="cb5-22">           <span class="at" style="color: #657422;
+<span id="cb4-21">           <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">label =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -915,17 +875,17 @@ font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"which score band?"</span>, <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"which income band?</span><span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"which limit band?</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">\n</span><span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">(same 5 bands every time)"</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-23">  balance_fill <span class="sc" style="color: #5E5E5E;
+<span id="cb4-22">  pd_fill <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-24">  <span class="fu" style="color: #4758AB;
+<span id="cb4-23">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">scale_y_continuous</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -940,7 +900,7 @@ background-color: null;
 font-style: inherit;">2.2</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-25">  <span class="fu" style="color: #4758AB;
+<span id="cb4-24">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -955,45 +915,33 @@ background-color: null;
 font-style: inherit;">25.6</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb5-26">  <span class="fu" style="color: #4758AB;
+<span id="cb4-25">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">theme_void</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb5-27">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"right"</span>)</span></code></pre></div></div>
+font-style: inherit;">theme_void</span>()</span></code></pre></div></div>
+</details>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="960"></p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="960"></p>
 </figure>
 </div>
 </div>
 </div>
-<p>Seen as a tree, the matrix has two restrictions that a learned tree doesn’t. Its cut points were chosen in advance (quintiles here, round numbers in practice), not where they help the prediction. And every score branch has to use the same income cuts, even if income matters a lot for one score band and not at all for another.</p>
-<p>To check that the matrix lives inside the tree family, fit a real regression tree on the same two features and prune it to the same size: 24 splits, 25 leaves. Then draw both partitions of the score × income plane:</p>
+<p>Seen as a tree, the matrix has two restrictions that a learned tree doesn’t. Its cut points were chosen in advance (quintiles here, round numbers in practice), not where they help the prediction. And every score branch has to use the same limit cuts, even if the limit matters a lot for one score band and not at all for another.</p>
+<p>To check that the matrix belongs to the tree family, fit a real regression tree on the same two features, pruned to at most the same number of leaves (it ends up with 24), and draw how each one cuts the score × limit plane:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(rpart)</span>
-<span id="cb6-2"></span>
-<span id="cb6-3">tree <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">tree <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">rpart</span>(Balance <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">rpart</span>(default <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">~</span> score <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">+</span> Income, <span class="at" style="color: #657422;
+font-style: inherit;">+</span> limit, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">data =</span> train,</span>
-<span id="cb6-4">              <span class="at" style="color: #657422;
+<span id="cb5-2">              <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">control =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1005,52 +953,127 @@ font-style: inherit;">0</span>, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">minbucket =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">5</span>, <span class="at" style="color: #657422;
+font-style: inherit;">30</span>, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">xval =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>))</span>
-<span id="cb6-5">cp25 <span class="ot" style="color: #003B4F;
+<span id="cb5-3">cps  <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> tree<span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">$</span>cptable[tree<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>cptable[, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"nsplit"</span>] <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">24</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"CP"</span>]</span>
-<span id="cb6-6">tree <span class="ot" style="color: #003B4F;
+font-style: inherit;">$</span>cptable</span>
+<span id="cb5-4">tree <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">prune</span>(tree, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">cp =</span> cp25)</span>
-<span id="cb6-7"></span>
-<span id="cb6-8">grid_models <span class="ot" style="color: #003B4F;
+font-style: inherit;">cp =</span> cps[<span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">&lt;-</span> grid <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">max</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">which</span>(cps[, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nsplit"</span>] <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">24</span>)), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CP"</span>])</span>
+<span id="cb5-5"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(tree<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>frame<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>var <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"&lt;leaf&gt;"</span>)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 24</code></pre>
+</div>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot both partitions</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1">x_range <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">quantile</span>(train<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>score, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.02</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>))</span>
+<span id="cb7-2">y_range <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">min</span>(train<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>limit), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">quantile</span>(train<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>limit, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.99</span>))</span>
+<span id="cb7-3"></span>
+<span id="cb7-4">grid <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">expand_grid</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(x_range[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], x_range[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">length.out =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">200</span>),</span>
+<span id="cb7-5">                    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">limit =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(y_range[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], y_range[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">length.out =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">200</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb6-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(score, Income) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb6-10">  <span class="fu" style="color: #4758AB;
+<span id="cb7-6">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">to_cells</span>() <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb6-11">  <span class="fu" style="color: #4758AB;
+<span id="cb7-7">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">left_join</span>(matrix_policy, <span class="at" style="color: #657422;
+font-style: inherit;">left_join</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(matrix_policy, band_score, band_limit, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">matrix =</span> default_rate),</span>
+<span id="cb7-8">            <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">by =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1058,14 +1081,12 @@ font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"band_score"</span>, <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"band_income"</span>)) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"band_limit"</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb6-12">  <span class="fu" style="color: #4758AB;
+<span id="cb7-9">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">matrix =</span> expected, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">tree =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1073,20 +1094,45 @@ font-style: inherit;">predict</span>(tree, <span class="at" style="color: #65742
 background-color: null;
 font-style: inherit;">newdata =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">pick</span>(score, Income)))</span>
-<span id="cb6-13"></span>
-<span id="cb6-14">p_mat_grid <span class="ot" style="color: #003B4F;
+font-style: inherit;">pick</span>(score, limit)))</span>
+<span id="cb7-10"></span>
+<span id="cb7-11">plane <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">ggplot</span>(grid_models, <span class="fu" style="color: #4758AB;
+font-style: inherit;">list</span>(pd_fill, <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">aes</span>(score, Income, <span class="at" style="color: #657422;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"score"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"credit limit (NT$ thousands)"</span>),</span>
+<span id="cb7-12">              <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">coord_cartesian</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">expand =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">FALSE</span>), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>())</span>
+<span id="cb7-13"></span>
+<span id="cb7-14">p_matrix_grid <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(grid, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(score, limit, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">fill =</span> matrix)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb6-15">  <span class="fu" style="color: #4758AB;
+<span id="cb7-15">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_raster</span>() <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -1096,21 +1142,19 @@ font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">ggtitle</span>(<span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"Policy matrix: 25 leaves, fixed grid"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"grey: cells with no clients"</span>)</span>
-<span id="cb6-16">p_tree_grid <span class="ot" style="color: #003B4F;
+font-style: inherit;">"Policy matrix: 25 leaves on a fixed grid"</span>)</span>
+<span id="cb7-16">p_tree_grid <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">ggplot</span>(grid_models, <span class="fu" style="color: #4758AB;
+font-style: inherit;">ggplot</span>(grid, <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">aes</span>(score, Income, <span class="at" style="color: #657422;
+font-style: inherit;">aes</span>(score, limit, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">fill =</span> tree)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb6-17">  <span class="fu" style="color: #4758AB;
+<span id="cb7-17">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_raster</span>() <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -1120,11 +1164,9 @@ font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">ggtitle</span>(<span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"Regression tree: 25 leaves, learned splits"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">" "</span>)</span>
-<span id="cb6-18"></span>
-<span id="cb6-19">p_mat_grid <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"Regression tree: learned splits"</span>)</span>
+<span id="cb7-18"></span>
+<span id="cb7-19">p_matrix_grid <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span> p_tree_grid <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -1135,6 +1177,7 @@ background-color: null;
 font-style: inherit;">guides =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"collect"</span>)</span></code></pre></div></div>
+</details>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
@@ -1143,420 +1186,139 @@ font-style: inherit;">"collect"</span>)</span></code></pre></div></div>
 </div>
 </div>
 </div>
-<p>Both are pictures made of rectangles with one value each: the same kind of model. The matrix’s rectangles line up in a grid. The tree puts its cuts where the balance changes fastest, so most of them land along the band where scores go from low to high balances, and it spends few cuts in regions where nothing changes. With the same number of leaves:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tibble</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">model =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"policy matrix (25 cells)"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"regression tree (25 leaves)"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"strategic score (GAM)"</span>),</span>
-<span id="cb7-2">       <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">test RMSE</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rmse_vec</span>(test<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Balance, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to_cells</span>(test) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb7-3">                                  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">left_join</span>(matrix_policy, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">by =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"band_score"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"band_income"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb7-4">                                  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">pull</span>(expected)),</span>
-<span id="cb7-5">                       <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rmse_vec</span>(test<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Balance, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(tree, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">newdata =</span> test)),</span>
-<span id="cb7-6">                       <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rmse_vec</span>(test<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Balance, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(strategic, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">newdata =</span> test)))) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb7-7">  knitr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: left;">model</th>
-<th style="text-align: right;">test RMSE</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">policy matrix (25 cells)</td>
-<td style="text-align: right;">219</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">regression tree (25 leaves)</td>
-<td style="text-align: right;">180</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">strategic score (GAM)</td>
-<td style="text-align: right;">153</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>Learning where to cut helps, but a tree is still made of steps. The continuous score removes the steps altogether.</p>
+<p>Both are pictures made of rectangles with one default rate each: the same kind of model. The matrix’s rectangles sit on a grid. The tree puts most of its cuts along the score, where the default rate changes fastest, and only cuts the limit where it makes a difference.</p>
 </section>
-<section id="the-l" class="level2">
-<h2 class="anchored" data-anchor-id="the-l">The L</h2>
-<p>A policy team usually puts decisions in the cells instead of expected values. Say the rule is: when the expected balance is above 600, the client gets the lower credit limit. The empty cells get what a policy team would write there by hand, the decision of the neighbouring cell in the same score band. Drawn the way the committee sees it, as a table with equal cells:</p>
+<section id="the-same-picture-at-full-resolution" class="level2">
+<h2 class="anchored" data-anchor-id="the-same-picture-at-full-resolution">The same picture at full resolution</h2>
+<p>Now remove the rectangles altogether. The continuous version, which I’ll call the strategic score, uses the same two features. A GAM, a logistic regression with one smooth curve for the score and one for the limit:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">decide <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">strategic <span class="ot" style="color: #003B4F;
 background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(expected) <span class="fu" style="color: #4758AB;
+font-style: inherit;">gam</span>(default <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">if_else</span>(expected <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
+font-style: inherit;">s</span>(score) <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">600</span>, <span class="st" style="color: #20794D;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">"lower limit"</span>, <span class="st" style="color: #20794D;
+font-style: inherit;">s</span>(limit), <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">"higher limit"</span>)</span>
-<span id="cb8-2"></span>
-<span id="cb8-3">policy <span class="ot" style="color: #003B4F;
+font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">&lt;-</span> matrix_policy <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">complete</span>(band_score, band_income) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(band_score, band_income) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">filled =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.na</span>(expected),</span>
-<span id="cb8-7">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">decision =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">decide</span>(expected)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">group_by</span>(band_score) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fill</span>(decision, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.direction =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"downup"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ungroup</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb8-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">label =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">if_else</span>(filled, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"no data"</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">format</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(expected))))</span>
-<span id="cb8-12"></span>
-<span id="cb8-13"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(policy, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(band_income, band_score, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> decision)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-14">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_tile</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">alpha =</span> filled), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">label =</span> label), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_x_discrete</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">band_label</span>(b_income), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"top"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-17">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_y_discrete</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">band_label</span>(b_score)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-18">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_fill_manual</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"higher limit"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#9ecae1"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lower limit"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#fc9272"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-19">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_alpha_manual</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">FALSE</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">TRUE</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.45</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">guide =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"none"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-20">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"income ($1000s)"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"score (credit rating)"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>,</span>
-<span id="cb8-21">       <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"expected balance in each cell; above 600 gets the lower limit"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-22">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb8-23">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>(), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bottom"</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-8-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
+font-style: inherit;">data =</span> train)</span></code></pre></div></div>
 </div>
-</div>
-</div>
-<p>The red cells form the L that policy teams know: a staircase down from the top. The highest score bands get the lower limit at almost any income. A middle score band gets it only when income is low, and each step up in score moves the boundary to the right.</p>
-<p>This view hides the band sizes on purpose: every cell looks the same. On the real scale of score and income, the same policy looks like this, with the continuous score’s rule drawn over it as a single cutoff curve:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1">test <span class="ot" style="color: #003B4F;
+<details class="code-fold">
+<summary>Plot the matrix next to the strategic score</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1">grid <span class="ot" style="color: #003B4F;
 background-color: null;
-font-style: inherit;">&lt;-</span> test <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">&lt;-</span> grid <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb9-2">  <span class="fu" style="color: #4758AB;
+font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">cell_expected   =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to_cells</span>(test) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb9-3">                             <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">left_join</span>(matrix_policy, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">by =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"band_score"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"band_income"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb9-4">                             <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">pull</span>(expected),</span>
-<span id="cb9-5">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">score_expected  =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">strategic =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">as.numeric</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">predict</span>(strategic, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">newdata =</span> test)),</span>
-<span id="cb9-6">         <span class="at" style="color: #657422;
+font-style: inherit;">newdata =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">matrix_decision =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">pick</span>(score, limit),</span>
+<span id="cb9-2">                                                      <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">decide</span>(cell_expected),</span>
-<span id="cb9-7">         <span class="at" style="color: #657422;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">score_decision  =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">"response"</span>)))</span>
+<span id="cb9-3"></span>
+<span id="cb9-4">p_gam_grid <span class="ot" style="color: #003B4F;
 background-color: null;
-font-style: inherit;">decide</span>(score_expected),</span>
-<span id="cb9-8">         <span class="at" style="color: #657422;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">disagree        =</span> matrix_decision <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">ggplot</span>(grid, <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">!=</span> score_decision)</span>
-<span id="cb9-9"></span>
-<span id="cb9-10">policy_tiles <span class="ot" style="color: #003B4F;
+font-style: inherit;">aes</span>(score, limit, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">&lt;-</span> policy <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">fill =</span> strategic)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb9-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_raster</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> plane <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggtitle</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Strategic score: full resolution"</span>)</span>
+<span id="cb9-6"></span>
+<span id="cb9-7">p_matrix_grid <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> p_gam_grid <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plot_layout</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">guides =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"collect"</span>)</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-8-1.png" class="img-fluid figure-img" width="960"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>It’s the same picture. The default rate drops fast as the score rises, and for a given score it drops a little as the limit grows. The matrix shows it in blocks, and inside each block every client gets the same number.</p>
+<p>The same goes for the decision. Here is the L on the real scale of score and limit, zoomed in on the upper scores where the decision changes, with the strategic score’s rule, “decline above 15%”, drawn over it. For the strategic score that rule isn’t a staircase but a single curve:</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the L and the curve</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1">edges <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(b, r) { b[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>] <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> r[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]; b[<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">length</span>(b)] <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> r[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]; b }</span>
+<span id="cb10-2">e_score <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">edges</span>(b_score, x_range)</span>
+<span id="cb10-3">e_limit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">edges</span>(b_limit, y_range)</span>
+<span id="cb10-4"></span>
+<span id="cb10-5">policy_tiles <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> matrix_policy <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb9-11">  <span class="fu" style="color: #4758AB;
+<span id="cb10-6">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1566,8 +1328,8 @@ font-style: inherit;">as.integer</span>(band_score), <span class="at" style="col
 background-color: null;
 font-style: inherit;">j =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">as.integer</span>(band_income),</span>
-<span id="cb9-12">         <span class="at" style="color: #657422;
+font-style: inherit;">as.integer</span>(band_limit),</span>
+<span id="cb10-7">         <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">xmin =</span> e_score[i], <span class="at" style="color: #657422;
 background-color: null;
@@ -1575,23 +1337,92 @@ font-style: inherit;">xmax =</span> e_score[i <span class="sc" style="color: #5E
 background-color: null;
 font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">1</span>],</span>
-<span id="cb9-13">         <span class="at" style="color: #657422;
+font-style: inherit;">1</span>], <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">ymin =</span> e_income[j], <span class="at" style="color: #657422;
+font-style: inherit;">ymin =</span> e_limit[j], <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">ymax =</span> e_income[j <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">ymax =</span> e_limit[j <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span>])</span>
-<span id="cb9-14"></span>
-<span id="cb9-15"><span class="fu" style="color: #4758AB;
+<span id="cb10-8"></span>
+<span id="cb10-9">test <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> test <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">p_matrix  =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">to_cells</span>(test) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-11">                       <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">left_join</span>(matrix_policy, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"band_score"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"band_limit"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb10-12">                       <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pull</span>(default_rate),</span>
+<span id="cb10-13">         <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">p_strategic =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.numeric</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(strategic, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">newdata =</span> test, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"response"</span>)),</span>
+<span id="cb10-14">         <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">matrix_decision    =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">if_else</span>(p_matrix <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.15</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"decline"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"approve"</span>),</span>
+<span id="cb10-15">         <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">strategic_decision =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">if_else</span>(p_strategic <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.15</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"decline"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"approve"</span>))</span>
+<span id="cb10-16"></span>
+<span id="cb10-17"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">ggplot</span>() <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb9-16">  <span class="fu" style="color: #4758AB;
+<span id="cb10-18">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_rect</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1606,7 +1437,7 @@ background-color: null;
 font-style: inherit;">ymin =</span> ymin, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">ymax =</span> ymax,</span>
-<span id="cb9-17">                                     <span class="at" style="color: #657422;
+<span id="cb10-19">                                     <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">fill =</span> decision), <span class="at" style="color: #657422;
 background-color: null;
@@ -1616,23 +1447,45 @@ font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
+font-style: inherit;">0.7</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-20">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(test, matrix_decision <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> strategic_decision),</span>
+<span id="cb10-21">             <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(score, limit), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.8</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
 font-style: inherit;">0.6</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb9-18">  <span class="fu" style="color: #4758AB;
+<span id="cb10-22">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_contour</span>(<span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">data =</span> grid, <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">aes</span>(score, Income, <span class="at" style="color: #657422;
+font-style: inherit;">aes</span>(score, limit, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">z =</span> expected), <span class="at" style="color: #657422;
+font-style: inherit;">z =</span> strategic), <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">breaks =</span> <span class="dv" style="color: #AD0000;
+font-style: inherit;">breaks =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">600</span>,</span>
-<span id="cb9-19">               <span class="at" style="color: #657422;
+font-style: inherit;">0.15</span>,</span>
+<span id="cb10-23">               <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
 background-color: null;
@@ -1643,296 +1496,112 @@ background-color: null;
 font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb9-20">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> test, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(score, Income, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">shape =</span> disagree), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">size =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2.4</span>) <span class="sc" style="color: #5E5E5E;
+<span id="cb10-24">  decision_fill <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb9-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_fill_manual</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"higher limit"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#9ecae1"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lower limit"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"#fc9272"</span>),</span>
-<span id="cb9-22">                    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"matrix decision"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb9-23">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_shape_manual</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">FALSE</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">TRUE</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">19</span>),</span>
-<span id="cb9-24">                     <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same decision"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"policies disagree"</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">name =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"test clients"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb9-25">  <span class="fu" style="color: #4758AB;
+<span id="cb10-25">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"score (credit rating)"</span>, <span class="at" style="color: #657422;
+font-style: inherit;">"score"</span>, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"income ($1000s)"</span>,</span>
-<span id="cb9-26">       <span class="at" style="color: #657422;
+font-style: inherit;">"credit limit (NT$ thousands)"</span>,</span>
+<span id="cb10-26">       <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"black line: the strategic score's cutoff (expected balance = 600)"</span>) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"cells: the matrix's decision · black line: the strategic score's 15% cutoff</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">\n</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">points: test clients the two policies decide differently"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb9-27">  <span class="fu" style="color: #4758AB;
+<span id="cb10-27">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">coord_cartesian</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xlim =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">quantile</span>(train<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>score, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.3</span>), x_range[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ylim =</span> y_range, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">expand =</span> <span class="cn" style="color: #8f5902;
 background-color: null;
 font-style: inherit;">FALSE</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb9-28">  <span class="fu" style="color: #4758AB;
+<span id="cb10-28">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-29">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bottom"</span>)</span></code></pre></div></div>
+</details>
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="672"></p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="720"></p>
 </figure>
 </div>
 </div>
 </div>
-<p>The staircase is a pixelated copy of the curve. The filled points are the test clients who fall between the steps, where the two policies decide differently.</p>
-<p>Which one is right for those clients? Their actual balance tells us:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1">test <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb10-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.na</span>(matrix_decision)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb10-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">actual =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">decide</span>(Balance)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb10-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">clients =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n</span>(),</span>
-<span id="cb10-5">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">matrix right</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(matrix_decision <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> actual),</span>
-<span id="cb10-6">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">score right</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span>  <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(score_decision <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> actual),</span>
-<span id="cb10-7">            <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.by =</span> disagree) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb10-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">disagree =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">if_else</span>(disagree, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"policies disagree"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"same decision"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb10-9">  knitr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kable</span>()</span></code></pre></div></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: left;">disagree</th>
-<th style="text-align: right;">clients</th>
-<th style="text-align: right;">matrix right</th>
-<th style="text-align: right;">score right</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">same decision</td>
-<td style="text-align: right;">113</td>
-<td style="text-align: right;">108</td>
-<td style="text-align: right;">108</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">policies disagree</td>
-<td style="text-align: right;">7</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">5</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>Where the two policies agree, they’re right or wrong together. Only 7 test clients fall between the steps, and for those the continuous score picks the decision their actual balance supports more often than the matrix does. It’s a small number here, because this is a small sample with one cutoff. In a portfolio of millions, the strip between the staircase and the curve is a lot of clients.</p>
-</section>
-<section id="out-of-sample-the-errors" class="level2">
-<h2 class="anchored" data-anchor-id="out-of-sample-the-errors">Out of sample: the errors</h2>
-<p>Back to expected values. On the test set:</p>
+<p>The staircase is a pixelated copy of the curve. The points are the test clients who fall between the steps. Which policy is right about them?</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1">test <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
 <span id="cb11-2">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">pivot_longer</span>(<span class="fu" style="color: #4758AB;
+font-style: inherit;">filter</span>(matrix_decision <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">c</span>(cell_expected, score_expected), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">names_to =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"policy"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values_to =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"pred"</span>) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">!=</span> strategic_decision) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
 <span id="cb11-3">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">policy =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">recode</span>(policy, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">cell_expected =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"matrix"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">score_expected =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"strategic score"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb11-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
 font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">RMSE =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">clients =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">rmse_vec</span>(Balance, pred), <span class="at" style="color: #657422;
+font-style: inherit;">n</span>(), <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">MAE =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">mae_vec</span>(Balance, pred),</span>
-<span id="cb11-5">            <span class="at" style="color: #657422;
+font-style: inherit;">actual default rate</span><span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">R2 =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
 background-color: null;
-font-style: inherit;">rsq_vec</span>(Balance, pred), <span class="at" style="color: #657422;
+font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">.by =</span> policy) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">mean</span>(default),</span>
+<span id="cb11-4">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">.by =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(matrix_decision, strategic_decision)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb11-6">  knitr<span class="sc" style="color: #5E5E5E;
+<span id="cb11-5">  knitr<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1940,140 +1609,287 @@ font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">2</span>)</span></code></pre></div></div>
+font-style: inherit;">3</span>)</span></code></pre></div></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
 <tr class="header">
-<th style="text-align: left;">policy</th>
-<th style="text-align: right;">RMSE</th>
-<th style="text-align: right;">MAE</th>
-<th style="text-align: right;">R2</th>
+<th style="text-align: left;">matrix_decision</th>
+<th style="text-align: left;">strategic_decision</th>
+<th style="text-align: right;">clients</th>
+<th style="text-align: right;">actual default rate</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: left;">matrix</td>
-<td style="text-align: right;">218.76</td>
-<td style="text-align: right;">146.72</td>
-<td style="text-align: right;">0.79</td>
+<td style="text-align: left;">decline</td>
+<td style="text-align: left;">approve</td>
+<td style="text-align: right;">337</td>
+<td style="text-align: right;">0.145</td>
 </tr>
 <tr class="even">
-<td style="text-align: left;">strategic score</td>
-<td style="text-align: right;">152.83</td>
-<td style="text-align: right;">94.78</td>
-<td style="text-align: right;">0.90</td>
+<td style="text-align: left;">approve</td>
+<td style="text-align: left;">decline</td>
+<td style="text-align: right;">127</td>
+<td style="text-align: right;">0.126</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>Plotted against the actual balance, the matrix’s predictions sit on horizontal lines, one per cell: clients with very different balances get the same number. The continuous score follows the diagonal.</p>
+<p>These clients sit right on the cutoff: both groups default at 13% to 15%, just under it, so neither policy is clearly right or wrong about them. With these two features, the steps cost little at the decision itself. Where they cost more is in how the two policies rank everyone.</p>
+</section>
+<section id="out-of-sample" class="level2">
+<h2 class="anchored" data-anchor-id="out-of-sample">Out of sample</h2>
+<p>A credit score is judged by how well it ranks clients from safest to riskiest: AUC, Gini (2 × AUC − 1) and KS. Log loss checks whether the probabilities themselves are right. On the test set, together with the tree and with the score alone, no second feature at all:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1">test <span class="sc" style="color: #5E5E5E;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1">ks_vec <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(y, p) {</span>
+<span id="cb12-2">  x <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sort</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">unique</span>(p))</span>
+<span id="cb12-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">max</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">abs</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ecdf</span>(p[y <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>])(x) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ecdf</span>(p[y <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>])(x)))</span>
+<span id="cb12-4">}</span>
+<span id="cb12-5">credit_metrics <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(y, p) {</span>
+<span id="cb12-6">  y <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(y, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb12-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tibble</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">AUC =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">roc_auc_vec</span>(y, p, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event_level =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"second"</span>),</span>
+<span id="cb12-8">         <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">Gini =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> AUC <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>,</span>
+<span id="cb12-9">         <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">KS =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ks_vec</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.integer</span>(y) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, p),</span>
+<span id="cb12-10">         <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">log loss</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mn_log_loss_vec</span>(y, p, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event_level =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"second"</span>))</span>
+<span id="cb12-11">}</span>
+<span id="cb12-12"></span>
+<span id="cb12-13">score_alone <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">gam</span>(default <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">s</span>(score), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> train)</span>
+<span id="cb12-14"></span>
+<span id="cb12-15"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">policy matrix (25 cells)</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span>           <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> test<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>p_matrix,</span>
+<span id="cb12-16">     <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">regression tree (up to 25 leaves)</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span>  <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(tree, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">newdata =</span> test),</span>
+<span id="cb12-17">     <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score alone</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span>                        <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.numeric</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(score_alone, test, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"response"</span>)),</span>
+<span id="cb12-18">     <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">strategic score (score + limit)</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span>    <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> test<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>p_strategic) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb12-2">  <span class="fu" style="color: #4758AB;
+<span id="cb12-19">  <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">pivot_longer</span>(<span class="fu" style="color: #4758AB;
+font-style: inherit;">map</span>(\(p) <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">c</span>(cell_expected, score_expected), <span class="at" style="color: #657422;
+font-style: inherit;">credit_metrics</span>(test<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>default, p)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb12-20">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list_rbind</span>(<span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">names_to =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"policy"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values_to =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"predicted"</span>) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"model"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb12-3">  <span class="fu" style="color: #4758AB;
+<span id="cb12-21">  knitr<span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">policy =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">recode</span>(policy, <span class="at" style="color: #657422;
+font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">cell_expected =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Policy matrix (5 x 5)"</span>,</span>
-<span id="cb12-4">                         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">score_expected =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Strategic score (GAM)"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb12-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(Balance, predicted)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb12-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_abline</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">slope =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">intercept =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"red"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb12-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.4</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb12-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span>policy) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb12-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"actual balance (test set)"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"predicted balance"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb12-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
+font-style: inherit;">3</span>)</span></code></pre></div></div>
 <div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index_files/figure-html/unnamed-chunk-12-1.png" class="img-fluid figure-img" width="864"></p>
-</figure>
+<table class="caption-top table table-sm table-striped small">
+<thead>
+<tr class="header">
+<th style="text-align: left;">model</th>
+<th style="text-align: right;">AUC</th>
+<th style="text-align: right;">Gini</th>
+<th style="text-align: right;">KS</th>
+<th style="text-align: right;">log loss</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">policy matrix (25 cells)</td>
+<td style="text-align: right;">0.729</td>
+<td style="text-align: right;">0.457</td>
+<td style="text-align: right;">0.378</td>
+<td style="text-align: right;">0.453</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">regression tree (up to 25 leaves)</td>
+<td style="text-align: right;">0.740</td>
+<td style="text-align: right;">0.481</td>
+<td style="text-align: right;">0.391</td>
+<td style="text-align: right;">0.448</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">score alone</td>
+<td style="text-align: right;">0.731</td>
+<td style="text-align: right;">0.462</td>
+<td style="text-align: right;">0.399</td>
+<td style="text-align: right;">0.448</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">strategic score (score + limit)</td>
+<td style="text-align: right;">0.735</td>
+<td style="text-align: right;">0.471</td>
+<td style="text-align: right;">0.399</td>
+<td style="text-align: right;">0.447</td>
+</tr>
+</tbody>
+</table>
 </div>
 </div>
-</div>
-<p>The matrix doesn’t lose because it overfits. Its error on the training clients (211) is already above the continuous score’s error on the test clients. It loses because of the resolution: the detail inside each box is thrown away before the model ever sees it.</p>
-<p>One split of 120 test clients could be luck, so I repeated the whole procedure, bands and cell means included, on 200 random 70/30 splits:</p>
+<p>The differences are small, and the matrix is last on every measure. Two lines stand out. The score alone: the matrix ranks <em>worse</em> than the score it was built from, so cutting the score into five bands throws away more than adding the limit brings back. And the tree: with the same two features and the same number of leaves, just learning where to cut puts it level with the strategic score, ahead on AUC in this split.</p>
+<p>One split of 9,000 test clients could still be luck, so I repeated everything, the score included, on 50 random 70/30 splits:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1">evaluate <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1">auc_one_split <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -2088,20 +1904,72 @@ background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">testing</span>(split)</span>
-<span id="cb13-3">  bs <span class="ot" style="color: #003B4F;
+<span id="cb13-3">  sm <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">glm</span>(default <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> ., <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(tr, default, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">starts_with</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"PAY"</span>)))</span>
+<span id="cb13-4">  sc <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(d) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(d, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1000</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(sm, d, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"response"</span>))))</span>
+<span id="cb13-5">  tr <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sc</span>(tr); te <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sc</span>(te)</span>
+<span id="cb13-6">  bs <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">bands</span>(tr<span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">$</span>score); bi <span class="ot" style="color: #003B4F;
+font-style: inherit;">$</span>score); bl <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">bands</span>(tr<span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">$</span>Income)</span>
-<span id="cb13-4">  cells <span class="ot" style="color: #003B4F;
+font-style: inherit;">$</span>limit)</span>
+<span id="cb13-7">  cells <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -2114,10 +1982,10 @@ font-style: inherit;">band_score =</span> <span class="fu" style="color: #4758AB
 background-color: null;
 font-style: inherit;">cut</span>(score, bs), <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">band_income =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">band_limit =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">cut</span>(Income, bi))</span>
-<span id="cb13-5">  mat <span class="ot" style="color: #003B4F;
+font-style: inherit;">cut</span>(limit, bl))</span>
+<span id="cb13-8">  mat <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -2127,16 +1995,97 @@ font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">pred =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">p =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">mean</span>(Balance), <span class="at" style="color: #657422;
+font-style: inherit;">mean</span>(default), <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">.by =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">c</span>(band_score, band_income))</span>
-<span id="cb13-6">  p_mat <span class="ot" style="color: #003B4F;
+font-style: inherit;">c</span>(band_score, band_limit))</span>
+<span id="cb13-9">  y <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(te<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>default, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb13-10">  auc <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> \(p) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">roc_auc_vec</span>(y, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.numeric</span>(p), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event_level =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"second"</span>)</span>
+<span id="cb13-11">  tr_tree <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rpart</span>(default <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> score <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> limit, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> tr, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">control =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rpart.control</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">cp =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">minbucket =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">30</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xval =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span>
+<span id="cb13-12">  tr_tree <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">prune</span>(tr_tree, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">cp =</span> tr_tree<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>cptable[<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">max</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">which</span>(tr_tree<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>cptable[, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"nsplit"</span>] <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">24</span>)), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CP"</span>])</span>
+<span id="cb13-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tibble</span>(</span>
+<span id="cb13-14">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">matrix      =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">auc</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">cells</span>(te) <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -2150,18 +2099,50 @@ font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"band_score"</span>, <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">"band_income"</span>)) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">"band_limit"</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">pull</span>(pred)</span>
-<span id="cb13-7">  p_gam <span class="ot" style="color: #003B4F;
+font-style: inherit;">pull</span>(p)),</span>
+<span id="cb13-15">    <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">tree        =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">auc</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(tr_tree, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">newdata =</span> te)),</span>
+<span id="cb13-16">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score_alone =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">auc</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">predict</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">gam</span>(Balance <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">gam</span>(default <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">s</span>(score), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> tr), te, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"response"</span>)),</span>
+<span id="cb13-17">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">strategic   =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">auc</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">predict</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">gam</span>(default <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -2169,41 +2150,60 @@ font-style: inherit;">s</span>(score) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">s</span>(Income), <span class="at" style="color: #657422;
+font-style: inherit;">s</span>(limit), <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">data =</span> tr), <span class="at" style="color: #657422;
+font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">newdata =</span> te)</span>
-<span id="cb13-8">  <span class="fu" style="color: #4758AB;
+font-style: inherit;">data =</span> tr), te,</span>
+<span id="cb13-18">                          <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">tibble</span>(<span class="at" style="color: #657422;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
 background-color: null;
-font-style: inherit;">matrix =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">"response"</span>)),</span>
+<span id="cb13-19">    <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">rmse_vec</span>(te<span class="sc" style="color: #5E5E5E;
+font-style: inherit;">more_features =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">$</span>Balance, p_mat), <span class="at" style="color: #657422;
+font-style: inherit;">auc</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">strategic =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">predict</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">rmse_vec</span>(te<span class="sc" style="color: #5E5E5E;
+font-style: inherit;">gam</span>(default <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">$</span>Balance, p_gam),</span>
-<span id="cb13-9">         <span class="at" style="color: #657422;
+font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">empty =</span> <span class="fu" style="color: #4758AB;
+font-style: inherit;">s</span>(score) <span class="sc" style="color: #5E5E5E;
 background-color: null;
-font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">is.na</span>(p_mat)))</span>
-<span id="cb13-10">}</span>
-<span id="cb13-11"></span>
-<span id="cb13-12"><span class="fu" style="color: #4758AB;
+font-style: inherit;">s</span>(limit) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">s</span>(util) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">s</span>(age) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> education,</span>
+<span id="cb13-20">                                    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">family =</span> binomial, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> tr), te, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"response"</span>)))</span>
+<span id="cb13-21">}</span>
+<span id="cb13-22"></span>
+<span id="cb13-23"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span>)</span>
-<span id="cb13-13">runs <span class="ot" style="color: #003B4F;
+<span id="cb13-24">runs <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -2213,11 +2213,11 @@ font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">200</span>, \(i) <span class="fu" style="color: #4758AB;
+font-style: inherit;">50</span>, \(i) <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">evaluate</span>(<span class="fu" style="color: #4758AB;
+font-style: inherit;">auc_one_split</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">initial_split</span>(credit, <span class="at" style="color: #657422;
+font-style: inherit;">initial_split</span>(clients, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">prop =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
@@ -2226,60 +2226,64 @@ background-color: null;
 font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">list_rbind</span>()</span>
-<span id="cb13-14"></span>
-<span id="cb13-15">runs <span class="sc" style="color: #5E5E5E;
+<span id="cb13-25"></span>
+<span id="cb13-26">runs <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb13-16">  <span class="fu" style="color: #4758AB;
+<span id="cb13-27">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pivot_longer</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">everything</span>(), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">names_to =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"model"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values_to =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"AUC"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb13-28">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">summarise</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">`</span><span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">mean RMSE, matrix</span><span class="st" style="color: #20794D;
+font-style: inherit;">mean test AUC</span><span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
 background-color: null;
-font-style: inherit;">mean</span>(matrix), <span class="st" style="color: #20794D;
+font-style: inherit;">mean</span>(AUC), <span class="at" style="color: #657422;
 background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mean RMSE, strategic</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(strategic),</span>
-<span id="cb13-17">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">splits the strategic score wins</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(strategic <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&lt;</span> matrix),</span>
-<span id="cb13-18">            <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span><span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">test clients in an empty cell</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(empty)) <span class="sc" style="color: #5E5E5E;
+font-style: inherit;">.by =</span> model) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">|&gt;</span></span>
-<span id="cb13-19">  knitr<span class="sc" style="color: #5E5E5E;
+<span id="cb13-29">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">splits where it beats the matrix</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">`</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">map_int</span>(model, \(m) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(runs[[m]] <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> runs<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>matrix))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb13-30">  knitr<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -2287,89 +2291,67 @@ font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
-font-style: inherit;">0</span>)</span></code></pre></div></div>
+font-style: inherit;">3</span>)</span></code></pre></div></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
-<colgroup>
-<col style="width: 17%">
-<col style="width: 20%">
-<col style="width: 31%">
-<col style="width: 29%">
-</colgroup>
 <thead>
 <tr class="header">
-<th style="text-align: right;">mean RMSE, matrix</th>
-<th style="text-align: right;">mean RMSE, strategic</th>
-<th style="text-align: right;">splits the strategic score wins</th>
-<th style="text-align: right;">test clients in an empty cell</th>
+<th style="text-align: left;">model</th>
+<th style="text-align: right;">mean test AUC</th>
+<th style="text-align: right;">splits where it beats the matrix</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td style="text-align: right;">222</td>
-<td style="text-align: right;">147</td>
-<td style="text-align: right;">200</td>
-<td style="text-align: right;">65</td>
+<td style="text-align: left;">matrix</td>
+<td style="text-align: right;">0.734</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">tree</td>
+<td style="text-align: right;">0.747</td>
+<td style="text-align: right;">50</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">score_alone</td>
+<td style="text-align: right;">0.739</td>
+<td style="text-align: right;">49</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">strategic</td>
+<td style="text-align: right;">0.744</td>
+<td style="text-align: right;">50</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">more_features</td>
+<td style="text-align: right;">0.757</td>
+<td style="text-align: right;">50</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>The continuous score wins in every split. The clients who fell into an empty cell got no prediction from the matrix, and <code>yardstick</code> drops those rows, which flatters the matrix slightly.</p>
+<p>Every alternative beats the matrix in nearly every split, even the score alone. The gaps are small, but they’re always on the same side. Among the two-feature models, the learned tree comes out slightly ahead of the strategic score on average. On this data, where the cuts go matters more than whether there are cuts at all: the matrix’s cuts are fixed in advance, and its limit cuts are the same in every score band.</p>
 </section>
-<section id="the-third-feature" class="level2">
-<h2 class="anchored" data-anchor-id="the-third-feature">The third feature</h2>
-<p>The second limit is the number of features. Adding <code>Age</code> to the continuous score is one more term:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1">strategic_age <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gam</span>(Balance <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">s</span>(score) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">s</span>(Income) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">s</span>(Age), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> train)</span>
-<span id="cb14-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rmse_vec</span>(test<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Balance, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(strategic_age, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">newdata =</span> test))</span></code></pre></div></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>[1] 153.2589</code></pre>
-</div>
-</div>
-<p>In the matrix, age means a cube of 5 × 5 × 5 = 125 cells. With 280 training clients that’s about two clients per cell, most cells too thin to trust and many empty. That’s why matrices stop at two features: not because the third doesn’t matter, but because the format can’t hold it.</p>
-<p>Here age turns out not to help: the test error barely moves. That’s a useful answer too, and it took one line to get.</p>
+<section id="the-features-a-matrix-cant-hold" class="level2">
+<h2 class="anchored" data-anchor-id="the-features-a-matrix-cant-hold">The features a matrix can’t hold</h2>
+<p>The last line of that table is where most of the gain is. It’s the strategic score with three more features that aren’t in the repayment-history score: how much of the limit the client is using, age and education. (I leave out sex and marital status, which many jurisdictions forbid in credit decisions.)</p>
+<p>For a GAM, each new feature is one more term. For a matrix, a third feature means a cube of 5 × 5 × 5 = 125 cells, and a fourth means 625. Each cell needs enough clients for a stable default rate, so a matrix stops at two features. That’s a limit of the format, not a sign that the other features don’t matter. Here they add more than twice as much AUC as going continuous on the same two features does.</p>
 </section>
 <section id="what-this-means-for-the-policy-team" class="level2">
 <h2 class="anchored" data-anchor-id="what-this-means-for-the-policy-team">What this means for the policy team</h2>
 <p>Nothing has to be thrown away. The matrix’s real strength is that anyone can read it, and that can be kept as a view of the model instead of the model itself:</p>
 <ul>
-<li>Fit the continuous score on all the features that matter.</li>
-<li>Show it the way the team is used to: each term’s curve (<code>plot(strategic)</code>), or a matrix filled with the score’s predictions at the cell centres, if a table is what the committee reads.</li>
-<li>Make decisions with the full-resolution score, so the clients between the steps get the decision their data supports.</li>
+<li>Fit the strategic score on all the features that matter, not only the two that fit on a page.</li>
+<li>Show it the way the committee is used to: each term’s curve (<code>plot(strategic)</code>), or a score × limit table filled with the model’s predictions, if a table is what the committee reads.</li>
+<li>Make decisions with the full-resolution score.</li>
 </ul>
-<p>Monitoring also gets simpler. Instead of the volume and rate of every cell, you follow one score’s distribution and calibration, and when the data changes you refit instead of moving cut points by hand.</p>
+<p>Monitoring also gets simpler. Instead of the volume and default rate of every cell, you follow one score’s distribution and calibration, and when the portfolio changes you refit instead of moving cut points by hand.</p>
 </section>
 <section id="conclusion" class="level2">
 <h2 class="anchored" data-anchor-id="conclusion">Conclusion</h2>
-<p>A policy matrix is a model: a lookup table fitted on data, with two features and a resolution of a few boxes per axis. Drawn next to a continuous score on the same features, it’s the same picture in big pixels, and its L-shaped staircase is a rough copy of the continuous cutoff curve. On held-out data, the full-resolution version makes clearly smaller errors, and it can take more features without running out of clients per cell.</p>
-<p>These are 400 clients and one target. Before replacing a production matrix, run the same comparison on your own portfolio, with the target and the decision rule your policy actually uses.</p>
+<p>A credit policy matrix is a model: a 25-leaf tree with fixed cuts and two features. Drawn at full resolution, the same model is a smooth surface, and its L-shaped staircase becomes one cutoff curve. On 30,000 card clients, the full-resolution version ranks a little better in every split, and so does a tree that learns its own cuts. The matrix even ranks worse than the score it was built from. The bigger cost of the matrix is the features it can’t hold.</p>
+<p>This is one dataset, one target and one cutoff. Before replacing a production matrix, run the same comparison on your own portfolio, with the score and the decision rule your policy actually uses.</p>
 
 
 </section>

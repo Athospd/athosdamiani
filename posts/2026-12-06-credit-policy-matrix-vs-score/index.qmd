@@ -169,7 +169,7 @@ plane <- list(pd_fill, labs(x = "score", y = "credit limit (NT$ thousands, log s
 p_matrix_grid <- ggplot(grid, aes(score, limit, fill = matrix)) +
   geom_raster() + plane + ggtitle("Policy matrix: 25 leaves on a fixed grid")
 p_tree_grid <- ggplot(grid, aes(score, limit, fill = tree)) +
-  geom_raster() + plane + ggtitle("Regression tree: 24 leaves, learned cuts")
+  geom_raster() + plane + ggtitle(paste0("Regression tree: ", sum(tree$frame$var == "<leaf>"), " leaves, learned cuts"))
 
 p_matrix_grid + p_tree_grid + plot_layout(guides = "collect")
 ```
@@ -284,7 +284,7 @@ this_split <- auc_one_split(split)
 set.seed(1)
 runs <- map(1:50, \(i) auc_one_split(initial_split(clients, prop = 0.70))) |> list_rbind()
 
-tibble(model = c("policy matrix", "score alone", "regression tree, 24 leaves",
+tibble(model = c("policy matrix", "score alone", paste0("regression tree, ", sum(tree$frame$var == "<leaf>"), " leaves"),
                  "strategic score", "strategic score + 3 features"),
        features = c("score, limit", "score", "score, limit", "score, limit",
                     "score, limit, utilization, age, education"),

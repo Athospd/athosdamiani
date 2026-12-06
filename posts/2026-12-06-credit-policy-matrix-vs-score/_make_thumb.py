@@ -26,8 +26,8 @@ out.append('<pattern id="d" width="24" height="24" patternUnits="userSpaceOnUse"
            '<rect width="2" height="2" fill="rgba(255,255,255,.05)"/></pattern>')
 rect(0, 0, W, H, "url(#d)")
 
-text(W / 2, 95, "Low-resolution model", "title", HEAD, "middle")
-text(W / 2, 142, "a credit policy matrix, drawn at full resolution", "sub", MUTED, "middle")
+text(W / 2, 95, "The matrix is a model", "title", HEAD, "middle")
+text(W / 2, 142, "a credit policy matrix, seen as a machine learning model", "sub", MUTED, "middle")
 
 def panel(px, label, accent, img_file=None):
     PY, PW, PH = 190, 690, 540

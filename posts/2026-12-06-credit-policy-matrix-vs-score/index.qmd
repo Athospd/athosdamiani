@@ -249,7 +249,7 @@ tibble(features = 2:5,
   knitr::kable(format.args = list(big.mark = ","))
 ```
 
-At three features each cell has about 170 clients, and at five only a handful, too few for a stable default rate. So matrices stop at two features, and anything else the bank knows about the client stays out of the policy. A regression adds one term per feature, and the clients aren't split up at all.
+At three features each cell has about 170 clients, and at five only a handful, too few for a stable default rate. So matrices stop at two features, and anything else the bank knows about the client stays out of the policy. A regression adds one term per feature, and the clients aren't split up at all. It also changes how a policy is built. A policy team can't put every candidate feature in a table and see which ones help, so they try them one or two at a time: rebuild the matrix with a new variable, check whether it separates good and bad clients better, then try the next. A model takes every candidate at once and shows what each one adds.
 
 That restriction costs more than the low resolution does. Here are the models side by side, on the clients held out of training:
 
@@ -301,17 +301,24 @@ With the same two features, every alternative ranks clients a little better than
 
 The matrix lasts for good reasons, and they're worth keeping in view:
 
-| | Policy matrix | Strategic score |
-|---|---|---|
-| Reading it | anyone reads a cell | needs a chart or a formula |
-| Implementing it | a lookup table, in any system | one formula, a line of SQL |
-| Adjusting by hand | change one cell, and the change has an address | change the cutoff, or refit |
-| Discussing it in committee | cell by cell | curve by curve |
-| Resolution | 25 values; a client at a band edge jumps a whole step | similar clients get similar scores |
-| Features | two, three at most | as many as the data supports |
-| Parameters | one per cell, multiplied by each feature | a few per feature |
-| Monitoring | volume and default rate of every cell | one score's distribution and calibration |
-| Maintenance | cut points moved by hand | refit on new data |
+```{=html}
+<table class="table">
+<thead><tr><th></th><th>Policy matrix</th><th>Strategic score</th></tr></thead>
+<tbody>
+<tr><td>Reading it</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">anyone reads a cell</td><td >needs a chart or a formula</td></tr>
+<tr><td>Implementing it</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">a lookup table, in any system</td><td >one formula, a line of SQL</td></tr>
+<tr><td>Adjusting by hand</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">change one cell, and the change has an address</td><td >change the cutoff, or refit</td></tr>
+<tr><td>Discussing it in committee</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">cell by cell</td><td >curve by curve</td></tr>
+<tr><td>Resolution</td><td >25 values; a client at a band edge jumps a whole step</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">similar clients get similar scores</td></tr>
+<tr><td>Features</td><td >two, three at most</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">as many as the data supports</td></tr>
+<tr><td>Parameters</td><td >one per cell, multiplied by each feature</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">a few per feature</td></tr>
+<tr><td>Monitoring</td><td >volume and default rate of every cell</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">one score&#x27;s distribution and calibration</td></tr>
+<tr><td>Maintenance</td><td >cut points moved by hand</td><td style="background: rgba(110, 231, 160, 0.22); font-weight: 600;">refit on new data</td></tr>
+</tbody>
+</table>
+```
+
+Green marks the side that does better on each row.
 
 The matrix's strengths are about people: it's easy to read, to explain, to override and to audit. The score's strengths are about the data: it uses all of it.
 

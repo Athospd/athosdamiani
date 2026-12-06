@@ -45,9 +45,9 @@ def panel(px, label, accent, img_file):
 
 panel(95, "policy matrix: 5 x 5 pixels", PINK, "_matrix-dark.png")
 panel(815, "strategic score: full resolution", MINT, "_strategic-dark.png")
-text(95 + 345, 795, "test RMSE 219", "verdict", PINK, "middle")
-text(815 + 345, 795, "test RMSE 153", "verdict", MINT, "middle")
-text(W / 2, 860, "same two features: credit rating + income", "leg", MUTED, "middle")
+text(95 + 345, 795, "mean test AUC 0.734", "verdict", PINK, "middle")
+text(815 + 345, 795, "mean test AUC 0.744", "verdict", MINT, "middle")
+text(W / 2, 860, "30,000 card clients · same two features: score + credit limit", "leg", MUTED, "middle")
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
        f'shape-rendering="crispEdges">{"".join(out)}</svg>')

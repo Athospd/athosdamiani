@@ -584,7 +584,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>p_matrix_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid, <span class="fu">aes</span>(score, limit, <span class="at">fill =</span> matrix)) <span class="sc">+</span></span>
 <span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Policy matrix: 25 leaves on a fixed grid"</span>)</span>
 <span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>p_tree_grid <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(grid, <span class="fu">aes</span>(score, limit, <span class="at">fill =</span> tree)) <span class="sc">+</span></span>
-<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="st">"Regression tree: 24 leaves, learned cuts"</span>)</span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_raster</span>() <span class="sc">+</span> plane <span class="sc">+</span> <span class="fu">ggtitle</span>(<span class="fu">paste0</span>(<span class="st">"Regression tree: "</span>, <span class="fu">sum</span>(tree<span class="sc">$</span>frame<span class="sc">$</span>var <span class="sc">==</span> <span class="st">"&lt;leaf&gt;"</span>), <span class="st">" leaves, learned cuts"</span>))</span>
 <span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>p_matrix_grid <span class="sc">+</span> p_tree_grid <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">guides =</span> <span class="st">"collect"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
@@ -743,7 +743,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
 <span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a>runs <span class="ot">&lt;-</span> <span class="fu">map</span>(<span class="dv">1</span><span class="sc">:</span><span class="dv">50</span>, \(i) <span class="fu">auc_one_split</span>(<span class="fu">initial_split</span>(clients, <span class="at">prop =</span> <span class="fl">0.70</span>))) <span class="sc">|&gt;</span> <span class="fu">list_rbind</span>()</span>
 <span id="cb10-28"><a href="#cb10-28" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">model =</span> <span class="fu">c</span>(<span class="st">"policy matrix"</span>, <span class="st">"score alone"</span>, <span class="st">"regression tree, 24 leaves"</span>,</span>
+<span id="cb10-29"><a href="#cb10-29" aria-hidden="true" tabindex="-1"></a><span class="fu">tibble</span>(<span class="at">model =</span> <span class="fu">c</span>(<span class="st">"policy matrix"</span>, <span class="st">"score alone"</span>, <span class="fu">paste0</span>(<span class="st">"regression tree, "</span>, <span class="fu">sum</span>(tree<span class="sc">$</span>frame<span class="sc">$</span>var <span class="sc">==</span> <span class="st">"&lt;leaf&gt;"</span>), <span class="st">" leaves"</span>),</span>
 <span id="cb10-30"><a href="#cb10-30" aria-hidden="true" tabindex="-1"></a>                 <span class="st">"strategic score"</span>, <span class="st">"strategic score + 3 features"</span>),</span>
 <span id="cb10-31"><a href="#cb10-31" aria-hidden="true" tabindex="-1"></a>       <span class="at">features =</span> <span class="fu">c</span>(<span class="st">"score, limit"</span>, <span class="st">"score"</span>, <span class="st">"score, limit"</span>, <span class="st">"score, limit"</span>,</span>
 <span id="cb10-32"><a href="#cb10-32" aria-hidden="true" tabindex="-1"></a>                    <span class="st">"score, limit, utilization, age, education"</span>),</span>
@@ -783,7 +783,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td style="text-align: left;">49</td>
 </tr>
 <tr class="odd">
-<td style="text-align: left;">regression tree, 24 leaves</td>
+<td style="text-align: left;">regression tree, 22 leaves</td>
 <td style="text-align: left;">score, limit</td>
 <td style="text-align: right;">0.741</td>
 <td style="text-align: left;">50</td>

@@ -116,15 +116,123 @@ p_matrix + p_gam + plot_layout(guides = "collect")
 
 The two pictures say the same thing: balance grows with the score and, for a given score, falls with income. The matrix says it in blocks, and inside each block every client gets the same number. The bands are cut at quintiles, so they are narrow where clients are dense and very wide at the edges. The two white corners are the empty cells.
 
+## The matrix is a tree with 25 leaves
+
+A decision tree splits the clients with yes-or-no questions and predicts the mean of each final group, its leaf. The matrix does exactly that. The first question is "which score band?", which splits the clients five ways. Inside each score band, the second question is "which income band?". That gives 25 leaves, and each leaf predicts the mean balance of its training clients. Each row of the matrix is a branch, and each cell is a leaf:
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.2
+band_label <- function(b, digits = 0) {
+  b <- round(b, digits); k <- length(b) - 1
+  c(paste("up to", b[2]), paste(b[2:(k - 1)], "to", b[3:k]), paste("over", b[k]))
+}
+
+leaves <- matrix_policy |>
+  complete(band_score, band_income) |>
+  arrange(band_score, band_income) |>
+  mutate(filled = is.na(expected), x = row_number(), i = as.integer(band_score))
+branches <- leaves |> summarise(x = mean(x), .by = c(i, band_score))
+root_x <- mean(leaves$x)
+
+ggplot() +
+  geom_segment(data = branches, aes(x = root_x, y = 2, xend = x, yend = 1), colour = "grey50") +
+  geom_segment(data = leaves, aes(x = branches$x[i], y = 1, xend = x, yend = 0.1), colour = "grey70") +
+  geom_tile(data = leaves, aes(x, 0, fill = expected), width = 0.9, height = 0.25) +
+  geom_text(data = leaves, aes(x, -0.25, label = if_else(filled, "-", format(round(expected)))),
+            size = 2.8, angle = 90, hjust = 1) +
+  geom_label(data = branches, aes(x, 1, label = paste("score", band_label(b_score)[i])), size = 3, fill = "white") +
+  annotate("label", x = root_x, y = 2, label = "all clients", size = 3.5, fill = "white") +
+  annotate("text", x = -5, y = c(1.5, 0.55), hjust = 0, size = 3, colour = "grey40",
+           label = c("which score band?", "which income band?\n(same 5 bands every time)")) +
+  balance_fill +
+  scale_y_continuous(limits = c(-0.9, 2.2)) +
+  scale_x_continuous(limits = c(-5, 25.6)) +
+  theme_void() +
+  theme(legend.position = "right")
+```
+
+Seen as a tree, the matrix has two restrictions that a learned tree doesn't. Its cut points were chosen in advance (quintiles here, round numbers in practice), not where they help the prediction. And every score branch has to use the same income cuts, even if income matters a lot for one score band and not at all for another.
+
+To check that the matrix lives inside the tree family, fit a real regression tree on the same two features and prune it to the same size: 24 splits, 25 leaves. Then draw both partitions of the score × income plane:
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.6
+library(rpart)
+
+tree <- rpart(Balance ~ score + Income, data = train,
+              control = rpart.control(cp = 0, minbucket = 5, xval = 0))
+cp25 <- tree$cptable[tree$cptable[, "nsplit"] == 24, "CP"]
+tree <- prune(tree, cp = cp25)
+
+grid_models <- grid |>
+  select(score, Income) |>
+  to_cells() |>
+  left_join(matrix_policy, by = c("band_score", "band_income")) |>
+  mutate(matrix = expected, tree = predict(tree, newdata = pick(score, Income)))
+
+p_mat_grid <- ggplot(grid_models, aes(score, Income, fill = matrix)) +
+  geom_raster() + plane + ggtitle("Policy matrix: 25 leaves, fixed grid", "grey: cells with no clients")
+p_tree_grid <- ggplot(grid_models, aes(score, Income, fill = tree)) +
+  geom_raster() + plane + ggtitle("Regression tree: 25 leaves, learned splits", " ")
+
+p_mat_grid + p_tree_grid + plot_layout(guides = "collect")
+```
+
+Both are pictures made of rectangles with one value each: the same kind of model. The matrix's rectangles line up in a grid. The tree puts its cuts where the balance changes fastest, so most of them land along the band where scores go from low to high balances, and it spends few cuts in regions where nothing changes. With the same number of leaves:
+
+```{r}
+tibble(model = c("policy matrix (25 cells)", "regression tree (25 leaves)", "strategic score (GAM)"),
+       `test RMSE` = c(rmse_vec(test$Balance, to_cells(test) |>
+                                  left_join(matrix_policy, by = c("band_score", "band_income")) |>
+                                  pull(expected)),
+                       rmse_vec(test$Balance, predict(tree, newdata = test)),
+                       rmse_vec(test$Balance, predict(strategic, newdata = test)))) |>
+  knitr::kable(digits = 0)
+```
+
+Learning where to cut helps, but a tree is still made of steps. The continuous score removes the steps altogether.
+
 ## The L
 
-A policy team usually puts decisions in the cells instead of expected values. Say the rule is: when the expected balance is above 600, the client gets the lower credit limit. In the matrix, each cell gets one decision. With the continuous score, the rule is a single cutoff curve on the same plane.
+A policy team usually puts decisions in the cells instead of expected values. Say the rule is: when the expected balance is above 600, the client gets the lower credit limit. The empty cells get what a policy team would write there by hand, the decision of the neighbouring cell in the same score band. Drawn the way the committee sees it, as a table with equal cells:
+
+```{r}
+#| fig-width: 7
+#| fig-height: 4.8
+decide <- function(expected) if_else(expected > 600, "lower limit", "higher limit")
+
+policy <- matrix_policy |>
+  complete(band_score, band_income) |>
+  arrange(band_score, band_income) |>
+  mutate(filled = is.na(expected),
+         decision = decide(expected)) |>
+  group_by(band_score) |>
+  fill(decision, .direction = "downup") |>
+  ungroup() |>
+  mutate(label = if_else(filled, "no data", format(round(expected))))
+
+ggplot(policy, aes(band_income, band_score, fill = decision)) +
+  geom_tile(aes(alpha = filled), colour = "white", linewidth = 1.5) +
+  geom_text(aes(label = label), size = 4) +
+  scale_x_discrete(labels = band_label(b_income), position = "top") +
+  scale_y_discrete(labels = band_label(b_score)) +
+  scale_fill_manual(values = c("higher limit" = "#9ecae1", "lower limit" = "#fc9272")) +
+  scale_alpha_manual(values = c(`FALSE` = 1, `TRUE` = 0.45), guide = "none") +
+  labs(x = "income ($1000s)", y = "score (credit rating)", fill = NULL,
+       subtitle = "expected balance in each cell; above 600 gets the lower limit") +
+  theme_minimal() +
+  theme(panel.grid = element_blank(), legend.position = "bottom")
+```
+
+The red cells form the L that policy teams know: a staircase down from the top. The highest score bands get the lower limit at almost any income. A middle score band gets it only when income is low, and each step up in score moves the boundary to the right.
+
+This view hides the band sizes on purpose: every cell looks the same. On the real scale of score and income, the same policy looks like this, with the continuous score's rule drawn over it as a single cutoff curve:
 
 ```{r}
 #| fig-width: 7
 #| fig-height: 5.2
-decide <- function(expected) if_else(expected > 600, "lower limit", "higher limit")
-
 test <- test |>
   mutate(cell_expected   = to_cells(test) |>
                              left_join(matrix_policy, by = c("band_score", "band_income")) |>
@@ -134,9 +242,14 @@ test <- test |>
          score_decision  = decide(score_expected),
          disagree        = matrix_decision != score_decision)
 
+policy_tiles <- policy |>
+  mutate(i = as.integer(band_score), j = as.integer(band_income),
+         xmin = e_score[i], xmax = e_score[i + 1],
+         ymin = e_income[j], ymax = e_income[j + 1])
+
 ggplot() +
-  geom_rect(data = tiles, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,
-                              fill = decide(expected)), colour = "white", alpha = 0.6) +
+  geom_rect(data = policy_tiles, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,
+                                     fill = decision), colour = "white", alpha = 0.6) +
   geom_contour(data = grid, aes(score, Income, z = expected), breaks = 600,
                colour = "black", linewidth = 1) +
   geom_point(data = test, aes(score, Income, shape = disagree), size = 2.4) +
@@ -150,7 +263,7 @@ ggplot() +
   theme_minimal()
 ```
 
-The red cells form the staircase, the L that policy teams will recognise. A high score always gets the lower limit. A middle score gets it only when income is low, and each step up in income moves the boundary one band to the right. The black line is the continuous score's version of the same rule. The staircase is a pixelated copy of the curve, and the filled points are the test clients who fall between the steps, where the two policies decide differently.
+The staircase is a pixelated copy of the curve. The filled points are the test clients who fall between the steps, where the two policies decide differently.
 
 Which one is right for those clients? Their actual balance tells us:
 

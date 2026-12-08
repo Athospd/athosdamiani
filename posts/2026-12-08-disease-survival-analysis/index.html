@@ -538,6 +538,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">tar_target</span>(cox_full, <span class="fu">fit_cox_full</span>(d))</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="fu">tar_target</span>(zph, <span class="fu">check_cox_zph</span>(cox_full))</span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="fu">tar_quarto</span>(report_inference, <span class="st">"02_inference_targets.qmd"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>And here is the graph <a href="https://github.com/Athospd/targetsboard">{targetsboard}</a> draws for the pipeline — the two file targets on the left, the models in the middle, the two rendered reports on the right:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="pipeline-graph.png" class="img-fluid figure-img"></p>
+<figcaption>The {targets} pipeline graph in {targetsboard}: raw_eda_file, covariates and raw_file feed raw_eda/raw and d_eda/d, which feed fit_overall, cox_full, km_by_covariate, uni and fit_tx; cox_full feeds zph, and everything ends in report_eda and report_inference.</figcaption>
+</figure>
+</div>
 <p>The original <code>01_eda.qmd</code> / <code>02_inference.qmd</code> stay as the readable version of the analysis logic; the <code>*_targets.qmd</code> copies exist only so the reports can be <code>tar_quarto()</code> targets. If the analysis changes, I edit the originals first and port the change into <code>R/*_functions.R</code>.</p>
 <p>Two loops are still single targets rather than branched: <code>fit_km_by_covariate()</code> loops over 6 covariates inside one function, and <code>univariate_cox()</code> loops over 9 the same way. Both are branching candidates (<code>tar_map()</code> / <code>pattern = map()</code>) if covariates get added often. For now they are ordinary targets that rebuild as a unit.</p>
 </section>

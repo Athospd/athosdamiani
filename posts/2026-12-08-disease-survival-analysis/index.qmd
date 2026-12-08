@@ -1,0 +1,89 @@
+---
+title: "Disease survival analysis: time to recovery, as a {targets} pipeline"
+description: "Kaplan-Meier curves and a Cox model for time to recovery in 192 children, built as a reproducible {targets} pipeline — swapped codebook labels, a failed automated check, and a proportional-hazards warning included."
+date: 2026-12-08
+author: "Athos Damiani"
+categories: ["r", "targets", "statistics", "survival"]
+image: thumbnail.png
+execute:
+  warning: false
+---
+
+![](thumbnail.png)
+
+I have a small survival analysis in [disease-survival-analysis](https://github.com/Athospd/disease-survival-analysis): 192 children, followed for up to 180 days, and the question is how fast they recover. `disease_days` is the time, `event` is 1 if the child recovered and 0 if they were still sick (censored) at day 180. Of the 192 children, 184 recovered and 8 were censored.
+
+I started with two standalone Quarto reports, `01_eda.qmd` and `02_inference.qmd`. Then I turned them into a [{targets}](https://books.ropensci.org/targets/) pipeline, and finally made the rendered HTML reports part of the pipeline too. This post is what the analysis does, what it found, and how the pipeline is wired. The code is in the repo.
+
+## First, the spreadsheet
+
+`disease.xlsx` has three sheets. Sheet1 is the data. Sheet2 is the codebook, and it has a trap in it: the variable labels for `m_occu` and `residence` are swapped relative to their value labels. `m_occu`'s values are Working / Not working, and `residence`'s are Urban / Rural, whatever the variable-label column says. The recoding in the repo uses the value labels as the source of truth. Sheet3 looks like mis-pasted R source rather than metadata, so I don't read it.
+
+That kind of thing is worth checking before modelling, not after. If I had trusted the variable labels, I would have reported a maternal-occupation effect that was really residence, and vice versa.
+
+## What the analysis does
+
+The EDA report checks the outcome and covariates and draws the overall Kaplan-Meier curve plus curves split by each of the six categorical covariates. The inference report does three things:
+
+- a Kaplan-Meier curve by treatment group, with a log-rank test (`survdiff()`),
+- a univariate Cox screen: one `coxph()` model per covariate, for 9 covariates,
+- a multivariable Cox model with all 9 covariates together, checked with `cox.zph()`.
+
+One reading note, because the event here is recovery rather than death: a hazard ratio above 1 means *faster* recovery, and a Kaplan-Meier curve dropping to zero means everyone recovered. The y-axis below is "proportion not yet recovered".
+
+![Kaplan-Meier curve by treatment, drawn from the pipeline's fit_tx target.](km-by-treatment.png)
+
+Median time to recovery is 68 days in the treated group (95% CI 53–82) and 131 days in the untreated group (116–146). The log-rank test gives χ² = 46.2 on 1 degree of freedom. In the multivariable model, the adjusted treatment hazard ratio is 2.92, close to the univariate 2.85 — adjusting for the other covariates does not move it much.
+
+## The multivariable Cox model
+
+All coefficients below come from the pipeline's `cox_full` target (`tar_read(cox_full)`), reported as hazard ratios for recovery:
+
+| Term | HR | 95% CI | p |
+|---|---:|---|---:|
+| Treatment (vs no treatment) | 2.92 | 2.07–4.11 | <0.001 |
+| Female (vs male) | 1.17 | 0.86–1.61 | 0.319 |
+| Mother's education not completed (vs completed) | 2.07 | 1.50–2.85 | <0.001 |
+| Less than 4 ANC visits (vs at least 4) | 1.80 | 1.32–2.46 | <0.001 |
+| Mother not working (vs working) | 0.86 | 0.63–1.16 | 0.325 |
+| Rural (vs urban) | 0.70 | 0.51–0.96 | 0.027 |
+| Mother's age at marriage (per year) | 0.998 | 0.979–1.018 | 0.873 |
+| Income (per unit) | 1.000 | 0.9998–1.0004 | 0.651 |
+| Days sick before enrolment (`morbi_day`) | 1.003 | 0.986–1.019 | 0.765 |
+
+Two of the associations run against the direction I would have guessed — not completing maternal education, and fewer than 4 antenatal care visits, are associated with *faster* recovery in this sample. I don't have a mechanism for that in the data I have, so I report the estimates as they are rather than explain them away.
+
+The proportional-hazards check also flags a problem. The global `cox.zph()` test gives p = 0.006, driven by `m_occu` (p = 0.008). Treatment itself is not flagged (p = 0.56). So the treatment hazard ratio is on firmer ground than a blanket "the model satisfies proportional hazards" claim would be, and the `m_occu` coefficient in particular should be read as an average over time, not a constant effect.
+
+## How the pipeline is wired
+
+The conversion from the two reports to the pipeline was done with [targetfy](../2026-11-21-targetfy/), my skill for turning scripts into a {targets} pipeline. One honest detail from that run: targetfy's automated check compares objects by dropping the `call` element with `x[names(x) != "call"]`, and for a stratified `survfit` object that bracket call is intercepted by `survival`'s `[.survfit` method, which reads single-bracket indexing as "select strata" and errors. So the automated comparison could not evaluate `fit_tx` or the per-covariate curves. I compared those by hand (same `n`, `time`, `surv` and `strata`) and the non-stratified targets matched the original scripts exactly. The full record is `targetfy-report.md` in the repo.
+
+The pipeline has 15 targets, including the two file targets for `disease.xlsx`. The two reports read their inputs with `targets::tar_read()`, so {targets} detects the dependencies itself — nothing is listed by hand:
+
+```r
+tar_file_read(raw, "disease.xlsx", read = readxl::read_excel(!!.x, sheet = "Sheet1"))
+tar_target(d, build_disease_inference(raw))
+tar_target(fit_tx, fit_km_treatment(d))
+tar_target(uni, univariate_cox(d, covariates))
+tar_target(cox_full, fit_cox_full(d))
+tar_target(zph, check_cox_zph(cox_full))
+tar_quarto(report_inference, "02_inference_targets.qmd")
+```
+
+The original `01_eda.qmd` / `02_inference.qmd` stay as the readable version of the analysis logic; the `*_targets.qmd` copies exist only so the reports can be `tar_quarto()` targets. If the analysis changes, I edit the originals first and port the change into `R/*_functions.R`.
+
+Two loops are still single targets rather than branched: `fit_km_by_covariate()` loops over 6 covariates inside one function, and `univariate_cox()` loops over 9 the same way. Both are branching candidates (`tar_map()` / `pattern = map()`) if covariates get added often. For now they are ordinary targets that rebuild as a unit.
+
+## Try it
+
+Clone the repo and run the pipeline from its folder. It needs R with `targets`, `tarchetypes`, `readxl`, `dplyr`, `survival`, `broom`, `tidyr`, `ggplot2` and `knitr`:
+
+```r
+targets::tar_make()
+targets::tar_read(cox_full)
+```
+
+`tar_make()` rebuilds the models and re-renders both HTML reports. `targets::tar_outdated()` shows what would rerun before you commit to a run, and the project's `AGENTS.md` maps every target to the step it came from.
+
+Code: <https://github.com/Athospd/disease-survival-analysis>

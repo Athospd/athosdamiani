@@ -175,7 +175,7 @@ background-color: null;
 font-style: inherit;">tar_quarto</span>(report_inference, <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"02_inference_targets.qmd"</span>)</span></code></pre></div></div>
-<p>And here is the graph <a href="https://github.com/Athospd/targetsboard">{targetsboard}</a> draws for the pipeline — the two file targets on the left, the models in the middle, the two rendered reports on the right:</p>
+<p>And here is the pipeline graph — the same picture <a href="https://github.com/Athospd/targetsboard">{targetsboard}</a> draws, redrawn in this site’s colours: the two file targets on the left, the models in the middle, the two rendered reports on the right:</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/pipeline-graph.png" class="img-fluid figure-img"></p>

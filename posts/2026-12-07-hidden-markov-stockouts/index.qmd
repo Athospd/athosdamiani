@@ -246,9 +246,9 @@ Ultimately, an HMM estimates what your data does not record directly. In retail,
 
 ## References
 
-- Rabiner, L. R. (1989). â€œA tutorial on hidden Markov models and selected applications in speech recognition.â€ *Proceedings of the IEEE*, 77(2), 257â€“286. [Article PDF](https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf).
-- Visser, I., and Speekenbrink, M. (2010). â€œdepmixS4: An R Package for Hidden Markov Models.â€ *Journal of Statistical Software*, 36(7), 1â€“21. [doi:10.18637/jss.v036.i07](https://doi.org/10.18637/jss.v036.i07).
-- Yu, S.-Z. (2010). â€œHidden semi-Markov models.â€ *Artificial Intelligence*, 174(2), 215â€“243. [doi:10.1016/j.artint.2009.11.011](https://doi.org/10.1016/j.artint.2009.11.011).
+- Rabiner, L. R. (1989). “A tutorial on hidden Markov models and selected applications in speech recognition.” *Proceedings of the IEEE*, 77(2), 257–286. [Article PDF](https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf).
+- Visser, I., and Speekenbrink, M. (2010). “depmixS4: An R Package for Hidden Markov Models.” *Journal of Statistical Software*, 36(7), 1–21. [doi:10.18637/jss.v036.i07](https://doi.org/10.18637/jss.v036.i07).
+- Yu, S.-Z. (2010). “Hidden semi-Markov models.” *Artificial Intelligence*, 174(2), 215–243. [doi:10.1016/j.artint.2009.11.011](https://doi.org/10.1016/j.artint.2009.11.011).
 - Vaswani, A., et al. (2017). “Attention Is All You Need.” *Advances in Neural Information Processing Systems*, 30. [arXiv:1706.03762](https://arxiv.org/abs/1706.03762).
 - Gu, A., and Dao, T. (2023). “Mamba: Linear-Time Sequence Modeling with Selective State Spaces.” [arXiv:2312.00752](https://arxiv.org/abs/2312.00752).
 - [depmixS4 reference manual](https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html), for model specification, sequence lengths, and posterior decoding.

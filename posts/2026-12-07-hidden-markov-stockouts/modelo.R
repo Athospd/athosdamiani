@@ -6,7 +6,7 @@ library(depmixS4)
 
 set.seed(1)
 
-# Nine independent store Ã— SKU sequences, each with 500 days.
+# Nine independent store × SKU sequences, each with 500 days.
 n_days <- 500
 transicao_oos <- matrix(c(0.998, 0.002,
                           0.012, 0.988), nrow = 2, byrow = TRUE)

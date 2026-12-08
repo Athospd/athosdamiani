@@ -1,0 +1,255 @@
+---
+title: "How an HMM spots hidden stockouts in sales data"
+description: "A hidden Markov model uses sales patterns over time to estimate whether low counts mean low demand or an empty shelf."
+date: 2026-12-07
+author: "Athos Damiani"
+categories: ["r", "statistics", "machine learning"]
+image: thumbnail.png
+execute:
+  warning: false
+  message: false
+---
+
+![](thumbnail.png)
+
+Daily sales leave us with a small mystery: when few people buy an item, was demand low, or was the shelf empty? The ticket count is visible; availability is something we want to know but cannot see in the sales record. In statistics, that unseen condition is called a **latent state**. A hidden Markov model (HMM) uses the pattern of counts over time to estimate which state best explains what happened.
+
+![The same quiet sales can come from an empty shelf or from customers passing by.](availability-dilemma.svg)
+
+For this illustration, the simulated data include availability (`oos`) and promotion (`has_promotion`). The model is not given the availability values; they are kept aside so we can later check whether its guesses line up with the simulation. Promotion is different: it is known from the retailer's calendar and can help explain why ticket counts rise. The figures show the unseen availability, the known promotion flag, and the counts side by side.
+
+```{r}
+#| include: false
+model_file <- c("modelo.R", "../../modelo.R")
+source(model_file[file.exists(model_file)][1])
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Compare ticket counts by availability and promotion"
+#| fig-width: 8
+#| fig-height: 4.3
+#| fig-cap: "Empirical ticket-count distributions split by simulated availability. These labels are simulation truth, shown only to explain the emission contrast; the model receives promotion as a covariate but never receives `oos`."
+emission_data <- dados |>
+  mutate(state = factor(oos, levels = c(0, 1),
+                        labels = c("State 0: available", "State 1: stockout")))
+
+ggplot(emission_data, aes(tickets)) +
+  geom_histogram(binwidth = 1, boundary = 0,
+                 colour = "#0b0d10", linewidth = 0.2,
+                 fill = "#6cc4ff", alpha = 0.85) +
+  facet_wrap(~state, ncol = 1, scales = "free_y") +
+  labs(x = "tickets per day", y = "days",
+       title = "The hidden state changes the observation distribution",
+       subtitle = "Promotion and price are adjusted for in the fitted emission model") +
+  theme_minimal()
+```
+
+## What the HMM is trying to work out
+
+The practical goal is to turn a noisy run of ticket counts into a useful guess about availability on each day. A single quiet day is not enough: low demand and an empty shelf can look alike. But if counts stay low for several days, then rise together, that pattern is evidence of a change in the underlying situation. The HMM combines that evidence across the sequence.
+
+It does this with two pieces. First, it describes the kinds of counts we would expect in each state. Second, it describes how likely the product is to stay in its current state or switch to the other one. Those are the **emission model** and the **transition model**.
+
+![The transition matrix gives next-state probabilities; the emission table gives example ticket-count probabilities for each state. Emission values are illustrative, for the same SKU, promotion and price.](hmm-components.svg)
+
+In the notation below, $Z_t$ is the availability we cannot see on day $t$, and $Y_t$ is the ticket count we can see. “Emission” is simply the model's name for the way a state produces an observation. With covariates $x_t$ and $w_t$:
+
+$$
+Y_t \mid Z_t=s,x_t \sim \operatorname{Poisson}(\lambda_{s,t}),
+\qquad
+\log \lambda_{s,t}=\alpha_s+\beta_{s,\text{sku}}+\delta_s\,\text{promo}_t+\gamma_s\log(p_t/\bar p),
+$$
+
+$$
+\Pr(Z_t=j\mid Z_{t-1}=i,w_t)=a_{ij}(w_t).
+$$
+
+The first formula says what ticket counts tend to look like in each state. Here the counts follow a Poisson model. For the same item, promotion and price, an available product can have more tickets than one that is out of stock. Promotion and price help the model avoid mistaking a demand change for an empty shelf. The second formula captures the fact that availability usually sticks around: a product that is out of stock today may still be out tomorrow. These two pieces let the model weigh today's count against the story told by the days around it.
+
+For the simulation, rows and columns of the transition matrix are ordered as available, stockout. Rows condition on today's state; columns give tomorrow's state:
+
+$$
+A=\begin{pmatrix}
+0.998 & 0.002 \\
+0.012 & 0.988
+\end{pmatrix}.
+$$
+
+In this simulation, an available product has a 0.002 chance of entering a stockout each day. Once out of stock, it has a 0.988 chance of staying that way the next day. In the fitted model, the chance of switching can also vary by SKU and store.
+
+The example below shows one simulated history. The hidden availability and observed promotion flags switch occasionally, while ticket counts fluctuate from day to day. Low counts become informative when they persist alongside the model's tendency for a stockout to last.
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the simulated states and observed counts"
+#| fig-width: 8
+#| fig-height: 4.6
+#| fig-cap: "Simulated availability (0 = available, 1 = stockout), observed promotion, and resulting ticket counts for one store-SKU sequence. Availability is withheld from the HMM; promotion is supplied as a known covariate."
+example_series <- dados |>
+  summarise(oos_switches = sum(oos != lag(oos), na.rm = TRUE),
+            promo_switches = sum(has_promotion != lag(has_promotion), na.rm = TRUE),
+            oos_days = sum(oos), promo_days = sum(has_promotion), .by = c(loja, sku)) |>
+  filter(oos_days > 0, promo_days > 0) |>
+  mutate(switches = oos_switches + promo_switches) |>
+  slice_max(switches, n = 1, with_ties = FALSE)
+
+sequence_plot <- dados |>
+  filter(loja == example_series$loja[1], sku == example_series$sku[1]) |>
+  dplyr::select(dia, tickets, oos, has_promotion) |>
+  pivot_longer(c(oos, has_promotion, tickets), names_to = "series", values_to = "value") |>
+  mutate(series = factor(
+    recode(series,
+           oos = "Simulation truth: hidden availability",
+           has_promotion = "Observed covariate: promotion",
+           tickets = "Observation: tickets"),
+    levels = c("Simulation truth: hidden availability",
+               "Observed covariate: promotion", "Observation: tickets")
+  ))
+
+ggplot(sequence_plot, aes(dia, value)) +
+  geom_step(data = filter(sequence_plot, series == "Simulation truth: hidden availability"),
+            colour = "#ff7eb6", linewidth = 0.7, direction = "hv") +
+  geom_step(data = filter(sequence_plot, series == "Observed covariate: promotion"),
+            colour = "#6ee7a0", linewidth = 0.7, direction = "hv") +
+  geom_line(data = filter(sequence_plot, series == "Observation: tickets"),
+            colour = "#6cc4ff", linewidth = 0.45) +
+  facet_wrap(~series, ncol = 1, scales = "free_y") +
+  labs(x = "day", y = NULL,
+       title = paste("One simulated sequence:", example_series$loja[1], "/", example_series$sku[1]),
+       subtitle = "Availability is hidden; promotion is observed; tickets are the emissions") +
+  theme_minimal()
+```
+
+## Simulate independent sequences
+
+The simulated data contain nine store-and-SKU histories, each 500 days long. Counts tend to be lower during stockouts and higher during promotions. The model gets the promotion flag, but not the simulated `oos` values. That separation matters: the task is to recover availability from the counts, then compare its guesses with the truth used to make the example.
+
+Each store-and-SKU history is its own sequence. `ntimes` tells [`depmixS4`](https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html) where one history ends and another begins, so the last day for one product is not treated as the day before another product's first day.
+
+The observation model is
+
+```r
+response = tickets ~ sku + has_promotion + log(preco / mean(preco))
+```
+
+so promotion and relative price help explain the ticket count. The transition model is
+
+```r
+transition = ~ sku + loja
+```
+
+so SKU and store can affect how likely availability is to change. The model sees the promotion flag, but has to work out availability from the counts.
+
+## Decoding the latent path
+
+Once the model has learned what counts and state changes look like, it can look back over the history and choose the most likely availability state for each day. There are many possible day-by-day stories; the Viterbi algorithm finds the single most likely complete path without trying each one separately:
+
+```r
+fm <- fit(mod)
+path <- posterior(fm, type = "viterbi")$state
+```
+
+The model's numbers for its two states are just labels; swapping them would describe the same fit. To give them a practical meaning, the state associated with fewer tickets is called `stockout`, then its daily guesses are compared with the availability values held back from the simulation.
+
+In this run, the model catches 647 of the 655 simulated stockout days and mistakenly flags 28 available days as stockouts. That means it catches 98.8% of stockout days (recall); 95.9% of the days it flags are truly stockouts (precision). The table compares the simulated situation with the model's guesses.
+
+```{r}
+#| code-fold: true
+#| code-summary: "Cross-tabulate simulated and decoded states"
+dados_com_predicoes |>
+  count(oos, oos_pred) |>
+  pivot_wider(names_from = oos_pred, values_from = n,
+              names_prefix = "pred_", values_fill = 0)
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Compare the observed and decoded states"
+#| fig-width: 8
+#| fig-height: 4
+example_series <- dados_com_predicoes |>
+  summarise(switches = sum(oos != lag(oos), na.rm = TRUE), .by = c(loja, sku)) |>
+  slice_max(switches, n = 1, with_ties = FALSE)
+
+one_series <- dados_com_predicoes |>
+  filter(loja == example_series$loja[1], sku == example_series$sku[1]) |>
+  dplyr::select(dia, tickets, oos, oos_pred) |>
+  pivot_longer(-dia, names_to = "series", values_to = "value")
+
+ggplot(one_series, aes(dia, value, colour = series)) +
+  geom_line(linewidth = 0.45) +
+  facet_wrap(~series, ncol = 1, scales = "free_y") +
+  labs(x = "day", y = NULL,
+       title = paste("Tickets and state path:", example_series$loja[1], "/", example_series$sku[1]),
+       subtitle = "oos is simulated truth; oos_pred is the decoded HMM state") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+In this sequence, the low counts line up with the simulated stockout. Across all sequences, the model still misses some stockout days and raises some false alarms. Its hidden state is a best statistical guess from the sales pattern, not a replacement for an inventory record.
+
+## Where else this idea helps
+
+The same question comes up whenever something important is happening behind the scenes of your data. Is a machine quietly wearing down? Is a person asleep or awake? Is an animal resting or on the move? In each case, you measure noisy signals, not the actual situation. A hidden Markov model (HMM) connects those measurements to a small set of hidden situations, or **states**, using a simple idea: situations tend to stick around for a while before changing.
+
+Every HMM has four main parts:
+
+- **Hidden state** ($Z_t$): the underlying situation at time $t$.
+- **Observation** ($Y_t$): the measurement recorded at time $t$.
+- **Emission model**: the measurements each hidden state tends to produce.
+- **Transition model**: the chance the system stays in its current state or switches to another.
+
+You can also give the model known context, called **covariates**. These can help explain the measurements ($x_t$) or the state changes ($w_t$).
+
+| HMM component | Retail example | Other settings |
+| --- | --- | --- |
+| Hidden state ($Z_t$) | Available or stockout | Machine: normal, degraded, or failed<br>Sleep: awake, light, or deep<br>Animal: resting, feeding, or traveling |
+| Observation ($Y_t$) | Daily ticket count | Vibration or temperature; EEG features; GPS displacement |
+| Emission model (optionally uses $x_t$) | State-specific Poisson rate, adjusted for SKU, promotion, and price | Gaussian sensor readings, categorical events, or counts |
+| Transition model (optionally uses $w_t$) | Availability tends to persist; store and SKU traits can shift the chance of switching | Wear progresses across machine states; sleep and movement modes have their own persistence |
+| Covariates | Promotion and price ($x_t$) explain counts; store and SKU ($w_t$) can shift transitions | Operating load can affect readings; time of day or patient context can help explain transitions |
+
+The equation below puts these pieces together. Given the context ($x_{1:T}, w_{1:T}$), it gives the joint probability of a hidden-state path and the measurements:
+
+$$
+p(z_{1:T}, y_{1:T}\mid x_{1:T},w_{1:T}) = p(z_1)\prod_{t=2}^{T}p(z_t\mid z_{t-1},w_t)\prod_{t=1}^{T}p(y_t\mid z_t,x_t).
+$$
+
+Read it as a timeline: choose a starting state, let the state change over time, then let each state produce a measurement. Known context can affect the state changes and the measurements along the way.
+
+To keep calculations manageable, a standard HMM makes two simplifying assumptions [Rabiner (1989)](https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf):
+
+1. **Markov property:** tomorrow's state depends on today's state (and $w_t$), not on the full older history.
+2. **Conditional independence:** once today's state is known, today's measurement depends on that state (and $x_t$), not directly on yesterday's measurement.
+
+When preparing data, keep separate histories separate. A patient's chart, a machine's log, or one store-product pair each form an independent timeline. Stacking them without marking boundaries makes the model invent transitions between unrelated subjects. State numbers such as “State 1” and “State 2” are arbitrary labels; interpret them afterward by checking the measurements they tend to produce. In this example, one state tends to come with fewer tickets than the other.
+
+![Each subject has its own hidden-state sequence. State numbers are arbitrary labels, interpreted by the observations they produce.](sequence-boundaries.svg)
+
+### Turning the fitted model into a daily story
+
+After fitting, you can work backward from the measurements to estimate the hidden states. This step is called **decoding** and is available in packages such as [`depmixS4`](https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html):
+
+- **Viterbi decoding** finds the single most likely state sequence overall, giving a coherent timeline that follows the model's transition rules.
+- **Posterior state probabilities** give a probability for each state at each time, using the sequence to assess how certain the model is. On an ambiguous day, it might assign 60% probability to stockout and 40% to availability instead of forcing a hard guess.
+
+### How long a state lasts
+
+A standard HMM flips the same transition “coin” each day: after accounting for the current state and covariates, the chance a stockout ends tomorrow does not depend on whether it began yesterday or 30 days ago. With constant transition probabilities, state durations follow a geometric distribution. If switching should depend on how long a state has already lasted, a hidden semi-Markov model (HSMM) can handle that ([Yu, 2010](https://dl.acm.org/doi/10.1016/j.artint.2009.11.011)).
+
+Fun fact: HMMs share a broad sequence-modeling family resemblance with modern AI models like Transformers and Mamba. They all use context to make sense of what comes next. An HMM keeps a compact discrete guess about the current situation; a Transformer can look back across earlier tokens, while Mamba maintains a compact, continuously updated memory ([Vaswani et al., 2017](https://arxiv.org/abs/1706.03762); [Gu & Dao, 2023](https://arxiv.org/abs/2312.00752)).
+
+![Three ways sequence models carry context: an HMM's discrete state, a Transformer's attention to earlier tokens, and Mamba's continuously updated memory.](sequence-model-memory.svg)
+
+Ultimately, an HMM estimates what your data does not record directly. In retail, promotions, closures, inventory errors, and demand swings can all move ticket counts, so include those drivers where possible and check the results against inventory records. An inferred state is a statistical explanation of the measurements, not direct proof of what happened.
+
+## References
+
+- Rabiner, L. R. (1989). â€œA tutorial on hidden Markov models and selected applications in speech recognition.â€ *Proceedings of the IEEE*, 77(2), 257â€“286. [Article PDF](https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf).
+- Visser, I., and Speekenbrink, M. (2010). â€œdepmixS4: An R Package for Hidden Markov Models.â€ *Journal of Statistical Software*, 36(7), 1â€“21. [doi:10.18637/jss.v036.i07](https://doi.org/10.18637/jss.v036.i07).
+- Yu, S.-Z. (2010). â€œHidden semi-Markov models.â€ *Artificial Intelligence*, 174(2), 215â€“243. [doi:10.1016/j.artint.2009.11.011](https://doi.org/10.1016/j.artint.2009.11.011).
+- Vaswani, A., et al. (2017). “Attention Is All You Need.” *Advances in Neural Information Processing Systems*, 30. [arXiv:1706.03762](https://arxiv.org/abs/1706.03762).
+- Gu, A., and Dao, T. (2023). “Mamba: Linear-Time Sequence Modeling with Selective State Spaces.” [arXiv:2312.00752](https://arxiv.org/abs/2312.00752).
+- [depmixS4 reference manual](https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html), for model specification, sequence lengths, and posterior decoding.
+- [Athospd/hmm](https://github.com/Athospd/hmm), the example code adapted for this post.

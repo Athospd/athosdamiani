@@ -10,7 +10,852 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Sun, 06 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Mon, 07 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>How an HMM spots hidden stockouts in sales data</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/thumbnail.png" class="img-fluid"></p>
+<p>Daily sales leave us with a small mystery: when few people buy an item, was demand low, or was the shelf empty? The ticket count is visible; availability is something we want to know but cannot see in the sales record. In statistics, that unseen condition is called a <strong>latent state</strong>. A hidden Markov model (HMM) uses the pattern of counts over time to estimate which state best explains what happened.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/availability-dilemma.svg" class="img-fluid figure-img"></p>
+<figcaption>The same quiet sales can come from an empty shelf or from customers passing by.</figcaption>
+</figure>
+</div>
+<p>For this illustration, the simulated data include availability (<code>oos</code>) and promotion (<code>has_promotion</code>). The model is not given the availability values; they are kept aside so we can later check whether its guesses line up with the simulation. Promotion is different: it is known from the retailer’s calendar and can help explain why ticket counts rise. The figures show the unseen availability, the known promotion flag, and the counts side by side.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Compare ticket counts by availability and promotion</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1">emission_data <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> dados <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb1-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">state =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(oos, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>),</span>
+<span id="cb1-3">                        <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"State 0: available"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"State 1: stockout"</span>)))</span>
+<span id="cb1-4"></span>
+<span id="cb1-5"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(emission_data, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(tickets)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb1-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_histogram</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">binwidth =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">boundary =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>,</span>
+<span id="cb1-7">                 <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#0b0d10"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.2</span>,</span>
+<span id="cb1-8">                 <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fill =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#6cc4ff"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.85</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb1-9">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span>state, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ncol =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">scales =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"free_y"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb1-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tickets per day"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"days"</span>,</span>
+<span id="cb1-11">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"The hidden state changes the observation distribution"</span>,</span>
+<span id="cb1-12">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Promotion and price are adjusted for in the fitted emission model"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb1-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/index_files/figure-html/unnamed-chunk-2-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Empirical ticket-count distributions split by simulated availability. These labels are simulation truth, shown only to explain the emission contrast; the model receives promotion as a covariate but never receives <code>oos</code>.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<section id="what-the-hmm-is-trying-to-work-out" class="level2">
+<h2 class="anchored" data-anchor-id="what-the-hmm-is-trying-to-work-out">What the HMM is trying to work out</h2>
+<p>The practical goal is to turn a noisy run of ticket counts into a useful guess about availability on each day. A single quiet day is not enough: low demand and an empty shelf can look alike. But if counts stay low for several days, then rise together, that pattern is evidence of a change in the underlying situation. The HMM combines that evidence across the sequence.</p>
+<p>It does this with two pieces. First, it describes the kinds of counts we would expect in each state. Second, it describes how likely the product is to stay in its current state or switch to the other one. Those are the <strong>emission model</strong> and the <strong>transition model</strong>.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/hmm-components.svg" class="img-fluid figure-img"></p>
+<figcaption>The transition matrix gives next-state probabilities; the emission table gives example ticket-count probabilities for each state. Emission values are illustrative, for the same SKU, promotion and price.</figcaption>
+</figure>
+</div>
+<p>In the notation below, <img src="https://latex.codecogs.com/png.latex?Z_t"> is the availability we cannot see on day <img src="https://latex.codecogs.com/png.latex?t">, and <img src="https://latex.codecogs.com/png.latex?Y_t"> is the ticket count we can see. “Emission” is simply the model’s name for the way a state produces an observation. With covariates <img src="https://latex.codecogs.com/png.latex?x_t"> and <img src="https://latex.codecogs.com/png.latex?w_t">:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AY_t%20%5Cmid%20Z_t=s,x_t%20%5Csim%20%5Coperatorname%7BPoisson%7D(%5Clambda_%7Bs,t%7D),%0A%5Cqquad%0A%5Clog%20%5Clambda_%7Bs,t%7D=%5Calpha_s+%5Cbeta_%7Bs,%5Ctext%7Bsku%7D%7D+%5Cdelta_s%5C,%5Ctext%7Bpromo%7D_t+%5Cgamma_s%5Clog(p_t/%5Cbar%20p),%0A"></p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5CPr(Z_t=j%5Cmid%20Z_%7Bt-1%7D=i,w_t)=a_%7Bij%7D(w_t).%0A"></p>
+<p>The first formula says what ticket counts tend to look like in each state. Here the counts follow a Poisson model. For the same item, promotion and price, an available product can have more tickets than one that is out of stock. Promotion and price help the model avoid mistaking a demand change for an empty shelf. The second formula captures the fact that availability usually sticks around: a product that is out of stock today may still be out tomorrow. These two pieces let the model weigh today’s count against the story told by the days around it.</p>
+<p>For the simulation, rows and columns of the transition matrix are ordered as available, stockout. Rows condition on today’s state; columns give tomorrow’s state:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0AA=%5Cbegin%7Bpmatrix%7D%0A0.998%20&amp;%200.002%20%5C%5C%0A0.012%20&amp;%200.988%0A%5Cend%7Bpmatrix%7D.%0A"></p>
+<p>In this simulation, an available product has a 0.002 chance of entering a stockout each day. Once out of stock, it has a 0.988 chance of staying that way the next day. In the fitted model, the chance of switching can also vary by SKU and store.</p>
+<p>The example below shows one simulated history. The hidden availability and observed promotion flags switch occasionally, while ticket counts fluctuate from day to day. Low counts become informative when they persist alongside the model’s tendency for a stockout to last.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the simulated states and observed counts</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">example_series <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> dados <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">oos_switches =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(oos <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">lag</span>(oos), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">na.rm =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>),</span>
+<span id="cb2-3">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">promo_switches =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(has_promotion <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">lag</span>(has_promotion), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">na.rm =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>),</span>
+<span id="cb2-4">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">oos_days =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(oos), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">promo_days =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(has_promotion), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">.by =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(loja, sku)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(oos_days <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, promo_days <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">switches =</span> oos_switches <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> promo_switches) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">slice_max</span>(switches, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">n =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">with_ties =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">FALSE</span>)</span>
+<span id="cb2-8"></span>
+<span id="cb2-9">sequence_plot <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> dados <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(loja <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>loja[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], sku <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>sku[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-11">  dplyr<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(dia, tickets, oos, has_promotion) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pivot_longer</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(oos, has_promotion, tickets), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">names_to =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"series"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values_to =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"value"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb2-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">series =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(</span>
+<span id="cb2-14">    <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">recode</span>(series,</span>
+<span id="cb2-15">           <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">oos =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Simulation truth: hidden availability"</span>,</span>
+<span id="cb2-16">           <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">has_promotion =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Observed covariate: promotion"</span>,</span>
+<span id="cb2-17">           <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">tickets =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Observation: tickets"</span>),</span>
+<span id="cb2-18">    <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Simulation truth: hidden availability"</span>,</span>
+<span id="cb2-19">               <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Observed covariate: promotion"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Observation: tickets"</span>)</span>
+<span id="cb2-20">  ))</span>
+<span id="cb2-21"></span>
+<span id="cb2-22"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(sequence_plot, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(dia, value)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb2-23">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_step</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(sequence_plot, series <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Simulation truth: hidden availability"</span>),</span>
+<span id="cb2-24">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#ff7eb6"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.7</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">direction =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"hv"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb2-25">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_step</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(sequence_plot, series <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Observed covariate: promotion"</span>),</span>
+<span id="cb2-26">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#6ee7a0"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.7</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">direction =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"hv"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb2-27">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(sequence_plot, series <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Observation: tickets"</span>),</span>
+<span id="cb2-28">            <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#6cc4ff"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.45</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb2-29">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span>series, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ncol =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">scales =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"free_y"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb2-30">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"day"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>,</span>
+<span id="cb2-31">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"One simulated sequence:"</span>, example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>loja[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"/"</span>, example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>sku[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]),</span>
+<span id="cb2-32">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Availability is hidden; promotion is observed; tickets are the emissions"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb2-33">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/index_files/figure-html/unnamed-chunk-3-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Simulated availability (0 = available, 1 = stockout), observed promotion, and resulting ticket counts for one store-SKU sequence. Availability is withheld from the HMM; promotion is supplied as a known covariate.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="simulate-independent-sequences" class="level2">
+<h2 class="anchored" data-anchor-id="simulate-independent-sequences">Simulate independent sequences</h2>
+<p>The simulated data contain nine store-and-SKU histories, each 500 days long. Counts tend to be lower during stockouts and higher during promotions. The model gets the promotion flag, but not the simulated <code>oos</code> values. That separation matters: the task is to recover availability from the counts, then compare its guesses with the truth used to make the example.</p>
+<p>Each store-and-SKU history is its own sequence. <code>ntimes</code> tells <a href="https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html"><code>depmixS4</code></a> where one history ends and another begins, so the last day for one product is not treated as the day before another product’s first day.</p>
+<p>The observation model is</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">response <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> tickets <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> sku <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> has_promotion <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(preco <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mean</span>(preco))</span></code></pre></div></div>
+<p>so promotion and relative price help explain the ticket count. The transition model is</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">transition <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="er" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">~</span> sku <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> loja</span></code></pre></div></div>
+<p>so SKU and store can affect how likely availability is to change. The model sees the promotion flag, but has to work out availability from the counts.</p>
+</section>
+<section id="decoding-the-latent-path" class="level2">
+<h2 class="anchored" data-anchor-id="decoding-the-latent-path">Decoding the latent path</h2>
+<p>Once the model has learned what counts and state changes look like, it can look back over the history and choose the most likely availability state for each day. There are many possible day-by-day stories; the Viterbi algorithm finds the single most likely complete path without trying each one separately:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">fm <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit</span>(mod)</span>
+<span id="cb5-2">path <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">posterior</span>(fm, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"viterbi"</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>state</span></code></pre></div></div>
+<p>The model’s numbers for its two states are just labels; swapping them would describe the same fit. To give them a practical meaning, the state associated with fewer tickets is called <code>stockout</code>, then its daily guesses are compared with the availability values held back from the simulation.</p>
+<p>In this run, the model catches 647 of the 655 simulated stockout days and mistakenly flags 28 available days as stockouts. That means it catches 98.8% of stockout days (recall); 95.9% of the days it flags are truly stockouts (precision). The table compares the simulated situation with the model’s guesses.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Cross-tabulate simulated and decoded states</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">dados_com_predicoes <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb6-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">count</span>(oos, oos_pred) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb6-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pivot_wider</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">names_from =</span> oos_pred, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values_from =</span> n,</span>
+<span id="cb6-4">              <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">names_prefix =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"pred_"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values_fill =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span></code></pre></div></div>
+</details>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 2 x 3
+    oos pred_0 pred_1
+  &lt;int&gt;  &lt;int&gt;  &lt;int&gt;
+1     0   3817     28
+2     1      8    647</code></pre>
+</div>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Compare the observed and decoded states</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">example_series <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> dados_com_predicoes <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summarise</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">switches =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(oos <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">lag</span>(oos), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">na.rm =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">.by =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(loja, sku)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">slice_max</span>(switches, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">n =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">with_ties =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">FALSE</span>)</span>
+<span id="cb8-4"></span>
+<span id="cb8-5">one_series <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> dados_com_predicoes <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">filter</span>(loja <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>loja[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], sku <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>sku[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-7">  dplyr<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">select</span>(dia, tickets, oos, oos_pred) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">|&gt;</span></span>
+<span id="cb8-8">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pivot_longer</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>dia, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">names_to =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"series"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values_to =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"value"</span>)</span>
+<span id="cb8-9"></span>
+<span id="cb8-10"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(one_series, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(dia, value, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> series)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.45</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span>series, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ncol =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">scales =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"free_y"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"day"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>,</span>
+<span id="cb8-14">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Tickets and state path:"</span>, example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>loja[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>], <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"/"</span>, example_series<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>sku[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>]),</span>
+<span id="cb8-15">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"oos is simulated truth; oos_pred is the decoded HMM state"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-16">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-17">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"none"</span>)</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div>
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/index_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="768"></p>
+</figure>
+</div>
+</div>
+</div>
+<p>In this sequence, the low counts line up with the simulated stockout. Across all sequences, the model still misses some stockout days and raises some false alarms. Its hidden state is a best statistical guess from the sales pattern, not a replacement for an inventory record.</p>
+</section>
+<section id="where-else-this-idea-helps" class="level2">
+<h2 class="anchored" data-anchor-id="where-else-this-idea-helps">Where else this idea helps</h2>
+<p>The same question comes up whenever something important is happening behind the scenes of your data. Is a machine quietly wearing down? Is a person asleep or awake? Is an animal resting or on the move? In each case, you measure noisy signals, not the actual situation. A hidden Markov model (HMM) connects those measurements to a small set of hidden situations, or <strong>states</strong>, using a simple idea: situations tend to stick around for a while before changing.</p>
+<p>Every HMM has four main parts:</p>
+<ul>
+<li><strong>Hidden state</strong> (<img src="https://latex.codecogs.com/png.latex?Z_t">): the underlying situation at time <img src="https://latex.codecogs.com/png.latex?t">.</li>
+<li><strong>Observation</strong> (<img src="https://latex.codecogs.com/png.latex?Y_t">): the measurement recorded at time <img src="https://latex.codecogs.com/png.latex?t">.</li>
+<li><strong>Emission model</strong>: the measurements each hidden state tends to produce.</li>
+<li><strong>Transition model</strong>: the chance the system stays in its current state or switches to another.</li>
+</ul>
+<p>You can also give the model known context, called <strong>covariates</strong>. These can help explain the measurements (<img src="https://latex.codecogs.com/png.latex?x_t">) or the state changes (<img src="https://latex.codecogs.com/png.latex?w_t">).</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>HMM component</th>
+<th>Retail example</th>
+<th>Other settings</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Hidden state (<img src="https://latex.codecogs.com/png.latex?Z_t">)</td>
+<td>Available or stockout</td>
+<td>Machine: normal, degraded, or failed<br>Sleep: awake, light, or deep<br>Animal: resting, feeding, or traveling</td>
+</tr>
+<tr class="even">
+<td>Observation (<img src="https://latex.codecogs.com/png.latex?Y_t">)</td>
+<td>Daily ticket count</td>
+<td>Vibration or temperature; EEG features; GPS displacement</td>
+</tr>
+<tr class="odd">
+<td>Emission model (optionally uses <img src="https://latex.codecogs.com/png.latex?x_t">)</td>
+<td>State-specific Poisson rate, adjusted for SKU, promotion, and price</td>
+<td>Gaussian sensor readings, categorical events, or counts</td>
+</tr>
+<tr class="even">
+<td>Transition model (optionally uses <img src="https://latex.codecogs.com/png.latex?w_t">)</td>
+<td>Availability tends to persist; store and SKU traits can shift the chance of switching</td>
+<td>Wear progresses across machine states; sleep and movement modes have their own persistence</td>
+</tr>
+<tr class="odd">
+<td>Covariates</td>
+<td>Promotion and price (<img src="https://latex.codecogs.com/png.latex?x_t">) explain counts; store and SKU (<img src="https://latex.codecogs.com/png.latex?w_t">) can shift transitions</td>
+<td>Operating load can affect readings; time of day or patient context can help explain transitions</td>
+</tr>
+</tbody>
+</table>
+<p>The equation below puts these pieces together. Given the context (<img src="https://latex.codecogs.com/png.latex?x_%7B1:T%7D,%20w_%7B1:T%7D">), it gives the joint probability of a hidden-state path and the measurements:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0Ap(z_%7B1:T%7D,%20y_%7B1:T%7D%5Cmid%20x_%7B1:T%7D,w_%7B1:T%7D)%20=%20p(z_1)%5Cprod_%7Bt=2%7D%5E%7BT%7Dp(z_t%5Cmid%20z_%7Bt-1%7D,w_t)%5Cprod_%7Bt=1%7D%5E%7BT%7Dp(y_t%5Cmid%20z_t,x_t).%0A"></p>
+<p>Read it as a timeline: choose a starting state, let the state change over time, then let each state produce a measurement. Known context can affect the state changes and the measurements along the way.</p>
+<p>To keep calculations manageable, a standard HMM makes two simplifying assumptions <a href="https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf">Rabiner (1989)</a>:</p>
+<ol type="1">
+<li><strong>Markov property:</strong> tomorrow’s state depends on today’s state (and <img src="https://latex.codecogs.com/png.latex?w_t">), not on the full older history.</li>
+<li><strong>Conditional independence:</strong> once today’s state is known, today’s measurement depends on that state (and <img src="https://latex.codecogs.com/png.latex?x_t">), not directly on yesterday’s measurement.</li>
+</ol>
+<p>When preparing data, keep separate histories separate. A patient’s chart, a machine’s log, or one store-product pair each form an independent timeline. Stacking them without marking boundaries makes the model invent transitions between unrelated subjects. State numbers such as “State 1” and “State 2” are arbitrary labels; interpret them afterward by checking the measurements they tend to produce. In this example, one state tends to come with fewer tickets than the other.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/sequence-boundaries.svg" class="img-fluid figure-img"></p>
+<figcaption>Each subject has its own hidden-state sequence. State numbers are arbitrary labels, interpreted by the observations they produce.</figcaption>
+</figure>
+</div>
+<section id="turning-the-fitted-model-into-a-daily-story" class="level3">
+<h3 class="anchored" data-anchor-id="turning-the-fitted-model-into-a-daily-story">Turning the fitted model into a daily story</h3>
+<p>After fitting, you can work backward from the measurements to estimate the hidden states. This step is called <strong>decoding</strong> and is available in packages such as <a href="https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html"><code>depmixS4</code></a>:</p>
+<ul>
+<li><strong>Viterbi decoding</strong> finds the single most likely state sequence overall, giving a coherent timeline that follows the model’s transition rules.</li>
+<li><strong>Posterior state probabilities</strong> give a probability for each state at each time, using the sequence to assess how certain the model is. On an ambiguous day, it might assign 60% probability to stockout and 40% to availability instead of forcing a hard guess.</li>
+</ul>
+</section>
+<section id="how-long-a-state-lasts" class="level3">
+<h3 class="anchored" data-anchor-id="how-long-a-state-lasts">How long a state lasts</h3>
+<p>A standard HMM flips the same transition “coin” each day: after accounting for the current state and covariates, the chance a stockout ends tomorrow does not depend on whether it began yesterday or 30 days ago. With constant transition probabilities, state durations follow a geometric distribution. If switching should depend on how long a state has already lasted, a hidden semi-Markov model (HSMM) can handle that (<a href="https://dl.acm.org/doi/10.1016/j.artint.2009.11.011">Yu, 2010</a>).</p>
+<p>Fun fact: HMMs share a broad sequence-modeling family resemblance with modern AI models like Transformers and Mamba. They all use context to make sense of what comes next. An HMM keeps a compact discrete guess about the current situation; a Transformer can look back across earlier tokens, while Mamba maintains a compact, continuously updated memory (<a href="https://arxiv.org/abs/1706.03762">Vaswani et al., 2017</a>; <a href="https://arxiv.org/abs/2312.00752">Gu &amp; Dao, 2023</a>).</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/sequence-model-memory.svg" class="img-fluid figure-img"></p>
+<figcaption>Three ways sequence models carry context: an HMM’s discrete state, a Transformer’s attention to earlier tokens, and Mamba’s continuously updated memory.</figcaption>
+</figure>
+</div>
+<p>Ultimately, an HMM estimates what your data does not record directly. In retail, promotions, closures, inventory errors, and demand swings can all move ticket counts, so include those drivers where possible and check the results against inventory records. An inferred state is a statistical explanation of the measurements, not direct proof of what happened.</p>
+</section>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<ul>
+<li>Rabiner, L. R. (1989). â€œA tutorial on hidden Markov models and selected applications in speech recognition.â€ <em>Proceedings of the IEEE</em>, 77(2), 257â€“286. <a href="https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf">Article PDF</a>.</li>
+<li>Visser, I., and Speekenbrink, M. (2010). â€œdepmixS4: An R Package for Hidden Markov Models.â€ <em>Journal of Statistical Software</em>, 36(7), 1â€“21. <a href="https://doi.org/10.18637/jss.v036.i07">doi:10.18637/jss.v036.i07</a>.</li>
+<li>Yu, S.-Z. (2010). â€œHidden semi-Markov models.â€ <em>Artificial Intelligence</em>, 174(2), 215â€“243. <a href="https://doi.org/10.1016/j.artint.2009.11.011">doi:10.1016/j.artint.2009.11.011</a>.</li>
+<li>Vaswani, A., et al.&nbsp;(2017). “Attention Is All You Need.” <em>Advances in Neural Information Processing Systems</em>, 30. <a href="https://arxiv.org/abs/1706.03762">arXiv:1706.03762</a>.</li>
+<li>Gu, A., and Dao, T. (2023). “Mamba: Linear-Time Sequence Modeling with Selective State Spaces.” <a href="https://arxiv.org/abs/2312.00752">arXiv:2312.00752</a>.</li>
+<li><a href="https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html">depmixS4 reference manual</a>, for model specification, sequence lengths, and posterior decoding.</li>
+<li><a href="https://github.com/Athospd/hmm">Athospd/hmm</a>, the example code adapted for this post.</li>
+</ul>
+
+
+</section>
+
+ ]]></description>
+  <category>r</category>
+  <category>statistics</category>
+  <category>machine learning</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/</guid>
+  <pubDate>Mon, 07 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>A credit policy matrix is a low-resolution model</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -11657,306 +12502,6 @@ font-style: inherit;">"top"</span>)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/</guid>
   <pubDate>Tue, 09 Jun 2020 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/bechdel.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>Data Challenge - Image recovery</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <dc:creator>Daniel Falbel</dc:creator>
-  <dc:creator>Bruna Wundervald</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>Files with the <em>.jpg</em> extension store 5 coordinates, which are enough for the computer to understand and draw the image:</p>
-<ul>
-<li><code>x</code> and <code>y</code>: the cartesian coordinates of the image; and</li>
-<li><code>r</code>, <code>g</code> and <code>b</code>: red, green and blue, respectively, which together form colors.</li>
-</ul>
-<p>Every color we know can be made by combining these three colors. The intensity of each color ranges from 0 to 1. For each point on the (x,y) plane there is an associated color. So an image can be represented by a dataset with 5 columns (<code>x</code>, <code>y</code>, <code>r</code>, <code>g</code> and <code>b</code>) whose number of rows is the number of pixels in the image.</p>
-<section id="goals" class="level1">
-<h1>Goals</h1>
-<ul>
-<li>Find out which model, linear regression or decision trees, is the most suitable to recover the blue component of the <a href="purple_wave.webp">purple_wave.jpg image.</a></li>
-</ul>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/purple_wave.webp" class="img-fluid"></p>
-<ul>
-<li>Find out which model, linear regression or decision trees, is the most suitable to recover the blue component of the <a href="xadrez_colorido.webp">xadrez_colorido.jpg image.</a></li>
-</ul>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/xadrez_colorido.webp" class="img-fluid"></p>
-</section>
-<section id="how-to-start" class="level1">
-<h1>How to start?</h1>
-<p>With the help of the <code>readJPEG()</code> function from the <code>jpeg</code> package, load one of the images into R and turn it into a data.frame:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyverse)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(jpeg)</span>
-<span id="cb1-3"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># loads a jpeg image into R</span></span>
-<span id="cb1-4"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">download.file</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"http://curso-r.comimages/posts/conteudo/desafio-recuperacao-img/purple_wave.webp"</span>, </span>
-<span id="cb1-5">              <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">destfile =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"purple_wave.jpg"</span>)</span>
-<span id="cb1-6"></span>
-<span id="cb1-7">img <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">readJPEG</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"purple_wave.jpg"</span>)</span>
-<span id="cb1-8"></span>
-<span id="cb1-9"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># turns the image array into a data.frame with position (x,y)</span></span>
-<span id="cb1-10"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># and color (r,g,b) info; image dimensions</span></span>
-<span id="cb1-11">img_dim <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dim</span>(img)</span>
-<span id="cb1-12"></span>
-<span id="cb1-13"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># RGB to data.frame</span></span>
-<span id="cb1-14">img_df <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">data.frame</span>(</span>
-<span id="cb1-15">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rep</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>img_dim[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>], <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">each =</span> img_dim[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]),</span>
-<span id="cb1-16">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rep</span>(img_dim[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, img_dim[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>]),</span>
-<span id="cb1-17">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">r =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.vector</span>(img[,,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]),</span>
-<span id="cb1-18">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">g =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.vector</span>(img[,,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>]),</span>
-<span id="cb1-19">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">b =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.vector</span>(img[,,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>])</span>
-<span id="cb1-20">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">cor =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rgb</span>(r, g, b),</span>
-<span id="cb1-22">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">id =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n</span>())</span></code></pre></div></div>
-</div>
-<p>Split the data.frame into two parts: one with the blue (column b) and one without. - Part 1) <code>x</code>, <code>y</code>, <code>r</code>, <code>g</code> - Part 2) <code>x</code>, <code>y</code>, <code>r</code>, <code>g</code>, <code>b</code></p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># for reproducibility</span></span>
-<span id="cb2-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2018</span>) </span>
-<span id="cb2-3"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Part 1) x, y, r, g</span></span>
-<span id="cb2-4">img_df_parte1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> img_df <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb2-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample_frac</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># taking 3/5 of the dataset</span></span>
-<span id="cb2-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">b_backup =</span> b, <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># backup of the original blue</span></span>
-<span id="cb2-7">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">b =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># removing the blue from the image</span></span>
-<span id="cb2-8">         <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">cor =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rgb</span>(r, g, b)) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># image color without the blue</span></span>
-<span id="cb2-9"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Part 2) x, y, r, g, b</span></span>
-<span id="cb2-10">img_df_parte2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> img_df <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span>id<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%in%</span>img_df_parte1<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>id)</span></code></pre></div></div>
-</div>
-<p>Visualizing:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Image without the blue</span></span>
-<span id="cb3-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> img_df_parte1, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> y)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> </span>
-<span id="cb3-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> img_df_parte1<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>cor) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"x"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"y"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Imagem sem B (azul)"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">coord_fixed</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ratio =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_bw</span>()</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>Your task is to recover the blue (which we erased from the image) in Part 1, using predictive models built with Part 2 (which still has the blue!) for both images (<code>xadrez_colorido</code> and <code>purple_wave</code>).</p>
-</section>
-<section id="result" class="level1">
-<h1>Result</h1>
-<p>The result of this data challenge will be published on the blog on August 24! Good luck!</p>
-
-
-</section>
-
- ]]></description>
-  <category>announcements</category>
-  <category>app</category>
-  <category>packages</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/</guid>
-  <pubDate>Thu, 09 Aug 2018 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/purple_wave.webp" medium="image" type="image/webp"/>
 </item>
 </channel>
 </rss>

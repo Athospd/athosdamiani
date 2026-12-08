@@ -1,7 +1,8 @@
 [
   {
-    "listing": "/blog.html",
+    "listing": "/index.html",
     "items": [
+      "/posts/2026-12-07-hidden-markov-stockouts/index.html",
       "/posts/2026-12-06-credit-policy-matrix-vs-score/index.html",
       "/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
       "/posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",
@@ -33,8 +34,9 @@
     ]
   },
   {
-    "listing": "/index.html",
+    "listing": "/blog.html",
     "items": [
+      "/posts/2026-12-07-hidden-markov-stockouts/index.html",
       "/posts/2026-12-06-credit-policy-matrix-vs-score/index.html",
       "/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html",
       "/posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html",

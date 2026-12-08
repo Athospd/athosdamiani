@@ -29,7 +29,7 @@
 <figcaption>The same quiet sales can come from an empty shelf or from customers passing by.</figcaption>
 </figure>
 </div>
-<p>For this illustration, the simulated data include availability (<code>oos</code>) and promotion (<code>has_promotion</code>). The model is not given the availability values; they are kept aside so we can later check whether its guesses line up with the simulation. Promotion is different: it is known from the retailer’s calendar and can help explain why ticket counts rise. The figures show the unseen availability, the known promotion flag, and the counts side by side.</p>
+<p>For this illustration, the simulated data include availability (<code>oos</code>) and promotion (<code>has_promotion</code>). The model is not given the availability values, they are kept aside so we can later check whether its guesses line up with the simulation. Promotion is different: it is known from the retailer’s calendar and can help explain why ticket counts rise. The figures show the unseen availability, the known promotion flag, and the counts side by side.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Compare ticket counts by availability and promotion</summary>
@@ -159,14 +159,14 @@ font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/hmm-components.svg" class="img-fluid figure-img"></p>
-<figcaption>The transition matrix gives next-state probabilities; the emission table gives example ticket-count probabilities for each state. Emission values are illustrative, for the same SKU, promotion and price.</figcaption>
+<figcaption>The transition matrix gives next-state probabilities. The emission table gives example ticket-count probabilities for each state. Emission values are illustrative, for the same SKU, promotion and price.</figcaption>
 </figure>
 </div>
 <p>In the notation below, <img src="https://latex.codecogs.com/png.latex?Z_t"> is the availability we cannot see on day <img src="https://latex.codecogs.com/png.latex?t">, and <img src="https://latex.codecogs.com/png.latex?Y_t"> is the ticket count we can see. “Emission” is simply the model’s name for the way a state produces an observation. With covariates <img src="https://latex.codecogs.com/png.latex?x_t"> and <img src="https://latex.codecogs.com/png.latex?w_t">:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%0AY_t%20%5Cmid%20Z_t=s,x_t%20%5Csim%20%5Coperatorname%7BPoisson%7D(%5Clambda_%7Bs,t%7D),%0A%5Cqquad%0A%5Clog%20%5Clambda_%7Bs,t%7D=%5Calpha_s+%5Cbeta_%7Bs,%5Ctext%7Bsku%7D%7D+%5Cdelta_s%5C,%5Ctext%7Bpromo%7D_t+%5Cgamma_s%5Clog(p_t/%5Cbar%20p),%0A"></p>
 <p><img src="https://latex.codecogs.com/png.latex?%0A%5CPr(Z_t=j%5Cmid%20Z_%7Bt-1%7D=i,w_t)=a_%7Bij%7D(w_t).%0A"></p>
 <p>The first formula says what ticket counts tend to look like in each state. Here the counts follow a Poisson model. For the same item, promotion and price, an available product can have more tickets than one that is out of stock. Promotion and price help the model avoid mistaking a demand change for an empty shelf. The second formula captures the fact that availability usually sticks around: a product that is out of stock today may still be out tomorrow. These two pieces let the model weigh today’s count against the story told by the days around it.</p>
-<p>For the simulation, rows and columns of the transition matrix are ordered as available, stockout. Rows condition on today’s state; columns give tomorrow’s state:</p>
+<p>For the simulation, rows and columns of the transition matrix are ordered as available, stockout. Rows condition on today’s state, and columns give tomorrow’s state:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%0AA=%5Cbegin%7Bpmatrix%7D%0A0.998%20&amp;%200.002%20%5C%5C%0A0.012%20&amp;%200.988%0A%5Cend%7Bpmatrix%7D.%0A"></p>
 <p>In this simulation, an available product has a 0.002 chance of entering a stockout each day. Once out of stock, it has a 0.988 chance of staying that way the next day. In the fitted model, the chance of switching can also vary by SKU and store.</p>
 <p>The example below shows one simulated history. The hidden availability and observed promotion flags switch occasionally, while ticket counts fluctuate from day to day. Low counts become informative when they persist alongside the model’s tendency for a stockout to last.</p>
@@ -533,7 +533,7 @@ font-style: inherit;">"viterbi"</span>)<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>state</span></code></pre></div></div>
 <p>The model’s numbers for its two states are just labels; swapping them would describe the same fit. To give them a practical meaning, the state associated with fewer tickets is called <code>stockout</code>, then its daily guesses are compared with the availability values held back from the simulation.</p>
-<p>In this run, the model catches 647 of the 655 simulated stockout days and mistakenly flags 28 available days as stockouts. That means it catches 98.8% of stockout days (recall); 95.9% of the days it flags are truly stockouts (precision). The table compares the simulated situation with the model’s guesses.</p>
+<p>In this run, the model catches 647 of the 655 simulated stockout days and mistakenly flags 28 available days as stockouts. That means it catches 98.8% of stockout days (recall), and 95.9% of the days it flags are truly stockouts (precision). The table compares the simulated situation with the model’s guesses.</p>
 <div class="cell">
 <details class="code-fold">
 <summary>Cross-tabulate simulated and decoded states</summary>
@@ -805,7 +805,7 @@ font-style: inherit;">"none"</span>)</span></code></pre></div></div>
 <li><strong>Markov property:</strong> tomorrow’s state depends on today’s state (and <img src="https://latex.codecogs.com/png.latex?w_t">), not on the full older history.</li>
 <li><strong>Conditional independence:</strong> once today’s state is known, today’s measurement depends on that state (and <img src="https://latex.codecogs.com/png.latex?x_t">), not directly on yesterday’s measurement.</li>
 </ol>
-<p>When preparing data, keep separate histories separate. A patient’s chart, a machine’s log, or one store-product pair each form an independent timeline. Stacking them without marking boundaries makes the model invent transitions between unrelated subjects. State numbers such as “State 1” and “State 2” are arbitrary labels; interpret them afterward by checking the measurements they tend to produce. In this example, one state tends to come with fewer tickets than the other.</p>
+<p>When preparing data, keep separate histories separate. A patient’s chart, a machine’s log, or one store-product pair each form an independent timeline. Stacking them without marking boundaries makes the model invent transitions between unrelated subjects. State numbers such as “State 1” and “State 2” are arbitrary labels, then interpret them afterward by checking the measurements they tend to produce. In this example, one state tends to come with fewer tickets than the other.</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/sequence-boundaries.svg" class="img-fluid figure-img"></p>
@@ -823,7 +823,7 @@ font-style: inherit;">"none"</span>)</span></code></pre></div></div>
 <section id="how-long-a-state-lasts" class="level3">
 <h3 class="anchored" data-anchor-id="how-long-a-state-lasts">How long a state lasts</h3>
 <p>A standard HMM flips the same transition “coin” each day: after accounting for the current state and covariates, the chance a stockout ends tomorrow does not depend on whether it began yesterday or 30 days ago. With constant transition probabilities, state durations follow a geometric distribution. If switching should depend on how long a state has already lasted, a hidden semi-Markov model (HSMM) can handle that (<a href="https://dl.acm.org/doi/10.1016/j.artint.2009.11.011">Yu, 2010</a>).</p>
-<p>Fun fact: HMMs share a broad sequence-modeling family resemblance with modern AI models like Transformers and Mamba. They all use context to make sense of what comes next. An HMM keeps a compact discrete guess about the current situation; a Transformer can look back across earlier tokens, while Mamba maintains a compact, continuously updated memory (<a href="https://arxiv.org/abs/1706.03762">Vaswani et al., 2017</a>; <a href="https://arxiv.org/abs/2312.00752">Gu &amp; Dao, 2023</a>).</p>
+<p>Fun fact: HMMs share a broad sequence-modeling family resemblance with modern AI models like Transformers and Mamba. They all use context to make sense of what comes next. An HMM keeps a compact discrete guess about the current situation. A Transformer can look back across earlier tokens, while Mamba maintains a compact, continuously updated memory (<a href="https://arxiv.org/abs/1706.03762">Vaswani et al., 2017</a>; <a href="https://arxiv.org/abs/2312.00752">Gu &amp; Dao, 2023</a>).</p>
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/sequence-model-memory.svg" class="img-fluid figure-img"></p>

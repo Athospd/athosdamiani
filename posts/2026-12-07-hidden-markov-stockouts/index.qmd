@@ -16,7 +16,7 @@ Daily sales leave us with a small mystery: when few people buy an item, was dema
 
 ![The same quiet sales can come from an empty shelf or from customers passing by.](availability-dilemma.svg)
 
-For this illustration, the simulated data include availability (`oos`) and promotion (`has_promotion`). The model is not given the availability values; they are kept aside so we can later check whether its guesses line up with the simulation. Promotion is different: it is known from the retailer's calendar and can help explain why ticket counts rise. The figures show the unseen availability, the known promotion flag, and the counts side by side.
+For this illustration, the simulated data include availability (`oos`) and promotion (`has_promotion`). The model is not given the availability values, they are kept aside so we can later check whether its guesses line up with the simulation. Promotion is different: it is known from the retailer's calendar and can help explain why ticket counts rise. The figures show the unseen availability, the known promotion flag, and the counts side by side.
 
 ```{r}
 #| include: false
@@ -51,7 +51,7 @@ The practical goal is to turn a noisy run of ticket counts into a useful guess a
 
 It does this with two pieces. First, it describes the kinds of counts we would expect in each state. Second, it describes how likely the product is to stay in its current state or switch to the other one. Those are the **emission model** and the **transition model**.
 
-![The transition matrix gives next-state probabilities; the emission table gives example ticket-count probabilities for each state. Emission values are illustrative, for the same SKU, promotion and price.](hmm-components.svg)
+![The transition matrix gives next-state probabilities. The emission table gives example ticket-count probabilities for each state. Emission values are illustrative, for the same SKU, promotion and price.](hmm-components.svg)
 
 In the notation below, $Z_t$ is the availability we cannot see on day $t$, and $Y_t$ is the ticket count we can see. “Emission” is simply the model's name for the way a state produces an observation. With covariates $x_t$ and $w_t$:
 
@@ -67,7 +67,7 @@ $$
 
 The first formula says what ticket counts tend to look like in each state. Here the counts follow a Poisson model. For the same item, promotion and price, an available product can have more tickets than one that is out of stock. Promotion and price help the model avoid mistaking a demand change for an empty shelf. The second formula captures the fact that availability usually sticks around: a product that is out of stock today may still be out tomorrow. These two pieces let the model weigh today's count against the story told by the days around it.
 
-For the simulation, rows and columns of the transition matrix are ordered as available, stockout. Rows condition on today's state; columns give tomorrow's state:
+For the simulation, rows and columns of the transition matrix are ordered as available, stockout. Rows condition on today's state, and columns give tomorrow's state:
 
 $$
 A=\begin{pmatrix}
@@ -152,7 +152,7 @@ path <- posterior(fm, type = "viterbi")$state
 
 The model's numbers for its two states are just labels; swapping them would describe the same fit. To give them a practical meaning, the state associated with fewer tickets is called `stockout`, then its daily guesses are compared with the availability values held back from the simulation.
 
-In this run, the model catches 647 of the 655 simulated stockout days and mistakenly flags 28 available days as stockouts. That means it catches 98.8% of stockout days (recall); 95.9% of the days it flags are truly stockouts (precision). The table compares the simulated situation with the model's guesses.
+In this run, the model catches 647 of the 655 simulated stockout days and mistakenly flags 28 available days as stockouts. That means it catches 98.8% of stockout days (recall), and 95.9% of the days it flags are truly stockouts (precision). The table compares the simulated situation with the model's guesses.
 
 ```{r}
 #| code-fold: true
@@ -223,7 +223,7 @@ To keep calculations manageable, a standard HMM makes two simplifying assumption
 1. **Markov property:** tomorrow's state depends on today's state (and $w_t$), not on the full older history.
 2. **Conditional independence:** once today's state is known, today's measurement depends on that state (and $x_t$), not directly on yesterday's measurement.
 
-When preparing data, keep separate histories separate. A patient's chart, a machine's log, or one store-product pair each form an independent timeline. Stacking them without marking boundaries makes the model invent transitions between unrelated subjects. State numbers such as “State 1” and “State 2” are arbitrary labels; interpret them afterward by checking the measurements they tend to produce. In this example, one state tends to come with fewer tickets than the other.
+When preparing data, keep separate histories separate. A patient's chart, a machine's log, or one store-product pair each form an independent timeline. Stacking them without marking boundaries makes the model invent transitions between unrelated subjects. State numbers such as “State 1” and “State 2” are arbitrary labels, then interpret them afterward by checking the measurements they tend to produce. In this example, one state tends to come with fewer tickets than the other.
 
 ![Each subject has its own hidden-state sequence. State numbers are arbitrary labels, interpreted by the observations they produce.](sequence-boundaries.svg)
 
@@ -238,7 +238,7 @@ After fitting, you can work backward from the measurements to estimate the hidde
 
 A standard HMM flips the same transition “coin” each day: after accounting for the current state and covariates, the chance a stockout ends tomorrow does not depend on whether it began yesterday or 30 days ago. With constant transition probabilities, state durations follow a geometric distribution. If switching should depend on how long a state has already lasted, a hidden semi-Markov model (HSMM) can handle that ([Yu, 2010](https://dl.acm.org/doi/10.1016/j.artint.2009.11.011)).
 
-Fun fact: HMMs share a broad sequence-modeling family resemblance with modern AI models like Transformers and Mamba. They all use context to make sense of what comes next. An HMM keeps a compact discrete guess about the current situation; a Transformer can look back across earlier tokens, while Mamba maintains a compact, continuously updated memory ([Vaswani et al., 2017](https://arxiv.org/abs/1706.03762); [Gu & Dao, 2023](https://arxiv.org/abs/2312.00752)).
+Fun fact: HMMs share a broad sequence-modeling family resemblance with modern AI models like Transformers and Mamba. They all use context to make sense of what comes next. An HMM keeps a compact discrete guess about the current situation. A Transformer can look back across earlier tokens, while Mamba maintains a compact, continuously updated memory ([Vaswani et al., 2017](https://arxiv.org/abs/1706.03762); [Gu & Dao, 2023](https://arxiv.org/abs/2312.00752)).
 
 ![Three ways sequence models carry context: an HMM's discrete state, a Transformer's attention to earlier tokens, and Mamba's continuously updated memory.](sequence-model-memory.svg)
 

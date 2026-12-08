@@ -563,7 +563,7 @@ background-color: null;
 font-style: inherit;">0</span>)</span></code></pre></div></div>
 </details>
 <div class="cell-output cell-output-stdout">
-<pre><code># A tibble: 2 x 3
+<pre><code># A tibble: 2 × 3
     oos pred_0 pred_1
   &lt;int&gt;  &lt;int&gt;  &lt;int&gt;
 1     0   3817     28
@@ -836,9 +836,9 @@ font-style: inherit;">"none"</span>)</span></code></pre></div></div>
 <section id="references" class="level2">
 <h2 class="anchored" data-anchor-id="references">References</h2>
 <ul>
-<li>Rabiner, L. R. (1989). â€œA tutorial on hidden Markov models and selected applications in speech recognition.â€ <em>Proceedings of the IEEE</em>, 77(2), 257â€“286. <a href="https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf">Article PDF</a>.</li>
-<li>Visser, I., and Speekenbrink, M. (2010). â€œdepmixS4: An R Package for Hidden Markov Models.â€ <em>Journal of Statistical Software</em>, 36(7), 1â€“21. <a href="https://doi.org/10.18637/jss.v036.i07">doi:10.18637/jss.v036.i07</a>.</li>
-<li>Yu, S.-Z. (2010). â€œHidden semi-Markov models.â€ <em>Artificial Intelligence</em>, 174(2), 215â€“243. <a href="https://doi.org/10.1016/j.artint.2009.11.011">doi:10.1016/j.artint.2009.11.011</a>.</li>
+<li>Rabiner, L. R. (1989). “A tutorial on hidden Markov models and selected applications in speech recognition.” <em>Proceedings of the IEEE</em>, 77(2), 257–286. <a href="https://www.ee.columbia.edu/~dpwe/e6820/papers/Rabiner89-hmm.pdf">Article PDF</a>.</li>
+<li>Visser, I., and Speekenbrink, M. (2010). “depmixS4: An R Package for Hidden Markov Models.” <em>Journal of Statistical Software</em>, 36(7), 1–21. <a href="https://doi.org/10.18637/jss.v036.i07">doi:10.18637/jss.v036.i07</a>.</li>
+<li>Yu, S.-Z. (2010). “Hidden semi-Markov models.” <em>Artificial Intelligence</em>, 174(2), 215–243. <a href="https://doi.org/10.1016/j.artint.2009.11.011">doi:10.1016/j.artint.2009.11.011</a>.</li>
 <li>Vaswani, A., et al.&nbsp;(2017). “Attention Is All You Need.” <em>Advances in Neural Information Processing Systems</em>, 30. <a href="https://arxiv.org/abs/1706.03762">arXiv:1706.03762</a>.</li>
 <li>Gu, A., and Dao, T. (2023). “Mamba: Linear-Time Sequence Modeling with Selective State Spaces.” <a href="https://arxiv.org/abs/2312.00752">arXiv:2312.00752</a>.</li>
 <li><a href="https://cran.r-project.org/web/packages/depmixS4/refman/depmixS4.html">depmixS4 reference manual</a>, for model specification, sequence lengths, and posterior decoding.</li>

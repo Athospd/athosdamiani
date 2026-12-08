@@ -10,7 +10,202 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Mon, 07 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Tue, 08 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>Disease survival analysis: time to recovery, as a {targets} pipeline</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/thumbnail.png" class="img-fluid"></p>
+<p>I have a small survival analysis in <a href="https://github.com/Athospd/disease-survival-analysis">disease-survival-analysis</a>: 192 children, followed for up to 180 days, and the question is how fast they recover. <code>disease_days</code> is the time, <code>event</code> is 1 if the child recovered and 0 if they were still sick (censored) at day 180. Of the 192 children, 184 recovered and 8 were censored.</p>
+<p>I started with two standalone Quarto reports, <code>01_eda.qmd</code> and <code>02_inference.qmd</code>. Then I turned them into a <a href="https://books.ropensci.org/targets/">{targets}</a> pipeline, and finally made the rendered HTML reports part of the pipeline too. This post is what the analysis does, what it found, and how the pipeline is wired. The code is in the repo.</p>
+<section id="first-the-spreadsheet" class="level2">
+<h2 class="anchored" data-anchor-id="first-the-spreadsheet">First, the spreadsheet</h2>
+<p><code>disease.xlsx</code> has three sheets. Sheet1 is the data. Sheet2 is the codebook, and it has a trap in it: the variable labels for <code>m_occu</code> and <code>residence</code> are swapped relative to their value labels. <code>m_occu</code>’s values are Working / Not working, and <code>residence</code>’s are Urban / Rural, whatever the variable-label column says. The recoding in the repo uses the value labels as the source of truth. Sheet3 looks like mis-pasted R source rather than metadata, so I don’t read it.</p>
+<p>That kind of thing is worth checking before modelling, not after. If I had trusted the variable labels, I would have reported a maternal-occupation effect that was really residence, and vice versa.</p>
+</section>
+<section id="what-the-analysis-does" class="level2">
+<h2 class="anchored" data-anchor-id="what-the-analysis-does">What the analysis does</h2>
+<p>The EDA report checks the outcome and covariates and draws the overall Kaplan-Meier curve plus curves split by each of the six categorical covariates. The inference report does three things:</p>
+<ul>
+<li>a Kaplan-Meier curve by treatment group, with a log-rank test (<code>survdiff()</code>),</li>
+<li>a univariate Cox screen: one <code>coxph()</code> model per covariate, for 9 covariates,</li>
+<li>a multivariable Cox model with all 9 covariates together, checked with <code>cox.zph()</code>.</li>
+</ul>
+<p>One reading note, because the event here is recovery rather than death: a hazard ratio above 1 means <em>faster</em> recovery, and a Kaplan-Meier curve dropping to zero means everyone recovered. The y-axis below is “proportion not yet recovered”.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/km-by-treatment.png" class="img-fluid figure-img"></p>
+<figcaption>Kaplan-Meier curve by treatment, drawn from the pipeline’s fit_tx target.</figcaption>
+</figure>
+</div>
+<p>Median time to recovery is 68 days in the treated group (95% CI 53–82) and 131 days in the untreated group (116–146). The log-rank test gives χ² = 46.2 on 1 degree of freedom. In the multivariable model, the adjusted treatment hazard ratio is 2.92, close to the univariate 2.85 — adjusting for the other covariates does not move it much.</p>
+</section>
+<section id="the-multivariable-cox-model" class="level2">
+<h2 class="anchored" data-anchor-id="the-multivariable-cox-model">The multivariable Cox model</h2>
+<p>All coefficients below come from the pipeline’s <code>cox_full</code> target (<code>tar_read(cox_full)</code>), reported as hazard ratios for recovery:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 21%">
+<col style="width: 28%">
+<col style="width: 21%">
+<col style="width: 28%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Term</th>
+<th style="text-align: right;">HR</th>
+<th>95% CI</th>
+<th style="text-align: right;">p</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Treatment (vs no treatment)</td>
+<td style="text-align: right;">2.92</td>
+<td>2.07–4.11</td>
+<td style="text-align: right;">&lt;0.001</td>
+</tr>
+<tr class="even">
+<td>Female (vs male)</td>
+<td style="text-align: right;">1.17</td>
+<td>0.86–1.61</td>
+<td style="text-align: right;">0.319</td>
+</tr>
+<tr class="odd">
+<td>Mother’s education not completed (vs completed)</td>
+<td style="text-align: right;">2.07</td>
+<td>1.50–2.85</td>
+<td style="text-align: right;">&lt;0.001</td>
+</tr>
+<tr class="even">
+<td>Less than 4 ANC visits (vs at least 4)</td>
+<td style="text-align: right;">1.80</td>
+<td>1.32–2.46</td>
+<td style="text-align: right;">&lt;0.001</td>
+</tr>
+<tr class="odd">
+<td>Mother not working (vs working)</td>
+<td style="text-align: right;">0.86</td>
+<td>0.63–1.16</td>
+<td style="text-align: right;">0.325</td>
+</tr>
+<tr class="even">
+<td>Rural (vs urban)</td>
+<td style="text-align: right;">0.70</td>
+<td>0.51–0.96</td>
+<td style="text-align: right;">0.027</td>
+</tr>
+<tr class="odd">
+<td>Mother’s age at marriage (per year)</td>
+<td style="text-align: right;">0.998</td>
+<td>0.979–1.018</td>
+<td style="text-align: right;">0.873</td>
+</tr>
+<tr class="even">
+<td>Income (per unit)</td>
+<td style="text-align: right;">1.000</td>
+<td>0.9998–1.0004</td>
+<td style="text-align: right;">0.651</td>
+</tr>
+<tr class="odd">
+<td>Days sick before enrolment (<code>morbi_day</code>)</td>
+<td style="text-align: right;">1.003</td>
+<td>0.986–1.019</td>
+<td style="text-align: right;">0.765</td>
+</tr>
+</tbody>
+</table>
+<p>Two of the associations run against the direction I would have guessed — not completing maternal education, and fewer than 4 antenatal care visits, are associated with <em>faster</em> recovery in this sample. I don’t have a mechanism for that in the data I have, so I report the estimates as they are rather than explain them away.</p>
+<p>The proportional-hazards check also flags a problem. The global <code>cox.zph()</code> test gives p = 0.006, driven by <code>m_occu</code> (p = 0.008). Treatment itself is not flagged (p = 0.56). So the treatment hazard ratio is on firmer ground than a blanket “the model satisfies proportional hazards” claim would be, and the <code>m_occu</code> coefficient in particular should be read as an average over time, not a constant effect.</p>
+</section>
+<section id="how-the-pipeline-is-wired" class="level2">
+<h2 class="anchored" data-anchor-id="how-the-pipeline-is-wired">How the pipeline is wired</h2>
+<p>The conversion from the two reports to the pipeline was done with <a href="../2026-11-21-targetfy/">targetfy</a>, my skill for turning scripts into a {targets} pipeline. One honest detail from that run: targetfy’s automated check compares objects by dropping the <code>call</code> element with <code>x[names(x) != "call"]</code>, and for a stratified <code>survfit</code> object that bracket call is intercepted by <code>survival</code>’s <code>[.survfit</code> method, which reads single-bracket indexing as “select strata” and errors. So the automated comparison could not evaluate <code>fit_tx</code> or the per-covariate curves. I compared those by hand (same <code>n</code>, <code>time</code>, <code>surv</code> and <code>strata</code>) and the non-stratified targets matched the original scripts exactly. The full record is <code>targetfy-report.md</code> in the repo.</p>
+<p>The pipeline has 15 targets, including the two file targets for <code>disease.xlsx</code>. The two reports read their inputs with <code>targets::tar_read()</code>, so {targets} detects the dependencies itself — nothing is listed by hand:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_file_read</span>(raw, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"disease.xlsx"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">read =</span> readxl<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">read_excel</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!!</span>.x, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">sheet =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Sheet1"</span>))</span>
+<span id="cb1-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_target</span>(d, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">build_disease_inference</span>(raw))</span>
+<span id="cb1-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_target</span>(fit_tx, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit_km_treatment</span>(d))</span>
+<span id="cb1-4"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_target</span>(uni, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">univariate_cox</span>(d, covariates))</span>
+<span id="cb1-5"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_target</span>(cox_full, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">fit_cox_full</span>(d))</span>
+<span id="cb1-6"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_target</span>(zph, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">check_cox_zph</span>(cox_full))</span>
+<span id="cb1-7"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_quarto</span>(report_inference, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"02_inference_targets.qmd"</span>)</span></code></pre></div></div>
+<p>The original <code>01_eda.qmd</code> / <code>02_inference.qmd</code> stay as the readable version of the analysis logic; the <code>*_targets.qmd</code> copies exist only so the reports can be <code>tar_quarto()</code> targets. If the analysis changes, I edit the originals first and port the change into <code>R/*_functions.R</code>.</p>
+<p>Two loops are still single targets rather than branched: <code>fit_km_by_covariate()</code> loops over 6 covariates inside one function, and <code>univariate_cox()</code> loops over 9 the same way. Both are branching candidates (<code>tar_map()</code> / <code>pattern = map()</code>) if covariates get added often. For now they are ordinary targets that rebuild as a unit.</p>
+</section>
+<section id="try-it" class="level2">
+<h2 class="anchored" data-anchor-id="try-it">Try it</h2>
+<p>Clone the repo and run the pipeline from its folder. It needs R with <code>targets</code>, <code>tarchetypes</code>, <code>readxl</code>, <code>dplyr</code>, <code>survival</code>, <code>broom</code>, <code>tidyr</code>, <code>ggplot2</code> and <code>knitr</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">targets<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_make</span>()</span>
+<span id="cb2-2">targets<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tar_read</span>(cox_full)</span></code></pre></div></div>
+<p><code>tar_make()</code> rebuilds the models and re-renders both HTML reports. <code>targets::tar_outdated()</code> shows what would rerun before you commit to a run, and the project’s <code>AGENTS.md</code> maps every target to the step it came from.</p>
+<p>Code: <a href="https://github.com/Athospd/disease-survival-analysis" class="uri">https://github.com/Athospd/disease-survival-analysis</a></p>
+
+
+</section>
+
+ ]]></description>
+  <category>r</category>
+  <category>targets</category>
+  <category>statistics</category>
+  <category>survival</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/</guid>
+  <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>How an HMM spots hidden stockouts in sales data</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -11108,1400 +11303,6 @@ font-style: inherit;">$</span>fit)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/</guid>
   <pubDate>Sat, 29 Aug 2020 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/xgboost-sql.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>Bechdel: Movies and Sexism</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>A friend introduced me to the <a href="https://pt.wikipedia.org/wiki/Teste_de_Bechdel">Bechdel Test</a> (in Portuguese), which checks whether a movie meets three basic rules:</p>
-<ol type="1">
-<li>At least two (named) women</li>
-<li>… who talk to each other</li>
-<li>… about something other than a man</li>
-</ol>
-<p>The test was named after the cartoonist <a href="https://pt.wikipedia.org/wiki/Alison_Bechdel">Alison Bechdel</a> (in Portuguese), who presented this idea in one of her comic strips, and today it is used to measure the degree of gender discrimination in film.</p>
-<p>The website <a href="https://bechdeltest.com/">bechdeltest.com</a> lets anyone contribute movies rated on the Bechdel test and provides easy access to a database of 8,440 movies from 1888 to the present day.</p>
-<p>A personal two cents (Athos): Imagine the same rules, but swapping man for woman. How many movies do you think would fail the test? My opinion? Less than 1%!</p>
-<section id="findings" class="level2">
-<h2 class="anchored" data-anchor-id="findings">Findings</h2>
-<ul>
-<li>Countries like Canada and Japan seem to be improving;</li>
-<li>Brazil has little data, but doesn’t stand out positively;</li>
-<li>Awards and IMDB ratings are no different between movies that passed the test and movies that didn’t. One could argue that gender discrimination, while always unjustifiable, can’t even rely on the rhetoric that it pays off financially;</li>
-</ul>
-</section>
-<section id="data" class="level2">
-<h2 class="anchored" data-anchor-id="data">Data</h2>
-<p>The website provides an API to access the data. So bringing it into R is as simple as the line below.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1">bechdel <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fromJSON</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"http://bechdeltest.com/api/v1/getAllMovies"</span>)</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glimpse</span>(bechdel)</span></code></pre></div></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>Rows: 8,440
-Columns: 5
-$ year   &lt;int&gt; 1888, 1892, 1895, 1895, 1896, 1896, 1896, 1896, 1898, 1898, 189…
-$ title  &lt;chr&gt; "Roundhay Garden Scene", "Pauvre Pierrot", "Tables Turned on th…
-$ imdbid &lt;chr&gt; "0392728", "0000003", "0000014", "0132134", "0000091", "0000131…
-$ rating &lt;int&gt; 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-$ id     &lt;int&gt; 8040, 5433, 5444, 6200, 4982, 5406, 5445, 6199, 5411, 5410, 497…</code></pre>
-</div>
-</div>
-<p>PS: notice the <code>imdbid</code> column. It lets us collect information from IMDB for further analysis!</p>
-</section>
-<section id="rating" class="level2">
-<h2 class="anchored" data-anchor-id="rating">Rating</h2>
-<p>The rating goes from 0 to 3 and represents how many rules the movie meets. Let’s label it for easier reading.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">bechdel <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb4-3">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">indice_bechdel =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">case_when</span>(</span>
-<span id="cb4-4">      rating <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Menos de duas mulheres"</span>,</span>
-<span id="cb4-5">      rating <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Pelo menos duas mulheres"</span>,</span>
-<span id="cb4-6">      rating <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"... que conversam entre si"</span>,</span>
-<span id="cb4-7">      rating <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"... sobre algo que não seja homem"</span></span>
-<span id="cb4-8">    ),</span>
-<span id="cb4-9">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">indice_bechdel =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fct_reorder</span>(indice_bechdel, rating),</span>
-<span id="cb4-10">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">decada =</span> (year <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%/%</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span></span>
-<span id="cb4-11">  )</span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">bechdel <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb5-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">count</span>(indice_bechdel, rating) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb5-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb5-4">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">rating_p =</span> scales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">percent</span>(n<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(n), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">accuracy =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb5-5">  ) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb5-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> indice_bechdel, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> n)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb5-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_segment</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">xend =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">yend =</span> indice_bechdel)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb5-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">12</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb5-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">label =</span> rating_p), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">color =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fontface =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bold"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb5-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"contagem"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Filmes por Rating Bechdel"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb5-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(</span>
-<span id="cb5-12">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid.minor.y =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>(),</span>
-<span id="cb5-13">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid.major.y =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>(),</span>
-<span id="cb5-14">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid.major.x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>()</span>
-<span id="cb5-15">  )</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/index_files/figure-html/unnamed-chunk-5-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-</section>
-<section id="evolution-over-the-decades" class="level2">
-<h2 class="anchored" data-anchor-id="evolution-over-the-decades">Evolution over the Decades</h2>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">bechdel_por_decada <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">count</span>(decada, indice_bechdel, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.drop =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>)</span>
-<span id="cb6-3"></span>
-<span id="cb6-4">bechdel_por_decada <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> decada, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> indice_bechdel, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> n)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_col</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"fill"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"black"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">width =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">label =</span> indice_bechdel), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"fill"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(bechdel_por_decada, decada <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1950</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">vjust =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2.5</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fontface =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"bold"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_fill_brewer</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">palette =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"RdBu"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">guide =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"none"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Década"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Proporção"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Evolução dos Ratings Bechdel pelas Décadas"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_y_continuous</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">labels =</span> scales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span>percent) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(</span>
-<span id="cb6-12">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>()</span>
-<span id="cb6-13">  ) </span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>Bechdel Test results have been improving over time, so the outlook is positive. In an increasingly connected world, the hope is that information reaches more and more people and the discrimination ingrained in our culture dissolves.</p>
-</section>
-<section id="imdb-information" class="level2">
-<h2 class="anchored" data-anchor-id="imdb-information">IMDB information</h2>
-<p>The <a href="https://www.imdb.com/">IMDB</a> API is very bureaucratic to use. I found the <a href="http://www.omdbapi.com/">OMDB</a> website, which was much easier to use, though it may have less cool information. Here’s how to use it:</p>
-<section id="api-key" class="level3">
-<h3 class="anchored" data-anchor-id="api-key">API Key</h3>
-<p>First I got an API KEY on their website and put it in my .Renviron, because then I can use <code>Sys.get()</code> to use it without having to show it to anyone.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">Sys.getenv</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'OMDB_APIKEY'</span>)</span>
-<span id="cb7-2"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># [1] as48732f1d (just pretend)</span></span></code></pre></div></div>
-</div>
-</section>
-<section id="calling-the-api" class="level3">
-<h3 class="anchored" data-anchor-id="calling-the-api">Calling the API</h3>
-<p>Then I called the OMDB API using both my API KEY and the IMDB ID. The call has to look like this: <code>http://www.omdbapi.com/?apikey={Sys.getenv('OMDB_APIKEY')}&amp;i=tt{imdbid}</code>. It returns a json that can be easily formatted with <code>jsonlite::fromJSON()</code>.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(glue)</span>
-<span id="cb8-2">pega_info_imdb <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(imdbid) {</span>
-<span id="cb8-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glue</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"http://www.omdbapi.com/?apikey={Sys.getenv('OMDB_APIKEY')}&amp;i=tt{imdbid}"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-4">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fromJSON</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-5">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as_tibble</span>()</span>
-<span id="cb8-6">}</span>
-<span id="cb8-7"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># safely because the API may return error 522 (on the OMDB server)</span></span>
-<span id="cb8-8">pega_info_imdb_safe <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">safely</span>(pega_info_imdb)</span>
-<span id="cb8-9"></span>
-<span id="cb8-10"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># takes ~40 min</span></span>
-<span id="cb8-11">bechdel_com_imdb <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as_tibble</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb8-14">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">infos_imdb =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map</span>(imdbid, pega_info_imdb_safe)</span>
-<span id="cb8-15">  )</span></code></pre></div></div>
-</div>
-</section>
-<section id="tidying-the-data" class="level3">
-<h3 class="anchored" data-anchor-id="tidying-the-data">Tidying the data</h3>
-<p>The data needs some massaging first because it comes as a nested list, all as text.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Tidies the nested tables</span></span>
-<span id="cb9-2">arruma_infos_imdb <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(infos_imdb) {</span>
-<span id="cb9-3">  <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.null</span>(infos_imdb<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Ratings)) {</span>
-<span id="cb9-4">    infos_imdb <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb9-5">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nest</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">Ratings =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(Ratings)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb9-6">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">Ratings =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map</span>(Ratings, <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span>.x<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>Ratings <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(Source <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%in%</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Internet Movie Database"</span>))) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb9-7">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unnest</span>(Ratings)</span>
-<span id="cb9-8">  } <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">else</span> {</span>
-<span id="cb9-9">    infos_imdb</span>
-<span id="cb9-10">  }</span>
-<span id="cb9-11">}</span>
-<span id="cb9-12"></span>
-<span id="cb9-13"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># creates bechdel with the imdb info and fixes the variable types</span></span>
-<span id="cb9-14">bechdel_com_imdb <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel_com_imdb <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb9-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb9-16">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">deu_errado =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map_lgl</span>(infos_imdb, <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.null</span>(.x<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>error)),</span>
-<span id="cb9-17">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">infos_imdb =</span> infos_imdb <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"result"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map</span>(arruma_infos_imdb)</span>
-<span id="cb9-18">  ) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb9-19">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unnest</span>(infos_imdb) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb9-20">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb9-21">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">imdbRating_num =</span> imdbRating <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">parse_number</span>()</span>
-<span id="cb9-22">  )</span></code></pre></div></div>
-</div>
-</section>
-<section id="final-table" class="level3">
-<h3 class="anchored" data-anchor-id="final-table">Final table</h3>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glimpse</span>(bechdel_com_imdb)</span></code></pre></div></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>Rows: 8,414
-Columns: 41
-$ year           &lt;int&gt; 1888, 1892, 1895, 1895, 1896, 1896, 1896, 1896, 1898, 1…
-$ title          &lt;chr&gt; "Roundhay Garden Scene", "Pauvre Pierrot", "Tables Turn…
-$ imdbid         &lt;chr&gt; "0392728", "0000003", "0000014", "0132134", "0000091", …
-$ rating         &lt;int&gt; 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0…
-$ id             &lt;int&gt; 8040, 5433, 5444, 6200, 4982, 5406, 5445, 6199, 5411, 5…
-$ indice_bechdel &lt;fct&gt; Menos de duas mulheres, Menos de duas mulheres, Menos d…
-$ decada         &lt;dbl&gt; 1880, 1890, 1890, 1890, 1890, 1890, 1890, 1890, 1890, 1…
-$ Title          &lt;chr&gt; "Roundhay Garden Scene", "Poor Pierrot", "The Sprinkler…
-$ Year           &lt;chr&gt; "1888", "1892", "1895", "1895", "1896", "1896", "1896",…
-$ Rated          &lt;chr&gt; "NOT RATED", "N/A", "Not Rated", "Not Rated", "N/A", "N…
-$ Released       &lt;chr&gt; "14 Oct 1888", "28 Oct 1892", "N/A", "28 Aug 1895", "N/…
-$ Runtime        &lt;chr&gt; "1 min", "4 min", "1 min", "1 min", "3 min", "1 min", "…
-$ Genre          &lt;chr&gt; "Documentary, Short", "Animation, Comedy, Short, Romanc…
-$ Director       &lt;chr&gt; "Louis Aimé Augustin Le Prince", "Émile Reynaud", "Loui…
-$ Writer         &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "Georges Méliès", "N/A", "A…
-$ Actors         &lt;chr&gt; "Annie Hartley, Adolphe Le Prince, Joseph Whitley, Sara…
-$ Plot           &lt;chr&gt; "In the garden, a man asks his friends to do something …
-$ Language       &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "None", "N/A", "N/A"…
-$ Country        &lt;chr&gt; "UK, France", "France", "France", "USA", "France", "Fra…
-$ Awards         &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",…
-$ Poster         &lt;chr&gt; "https://m.media-amazon.com/images/M/MV5BOGE3YjczMTQtZT…
-$ Metascore      &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",…
-$ imdbRating     &lt;chr&gt; "7.5", "6.6", "7.1", "6.7", "6.7", "5.8", "5.2", "7.4",…
-$ imdbVotes      &lt;chr&gt; "4,609", "1,144", "4,287", "1,755", "2,149", "1,040", "…
-$ imdbID         &lt;chr&gt; "tt0392728", "tt0000003", "tt0000014", "tt0132134", "tt…
-$ Type           &lt;chr&gt; "movie", "movie", "movie", "movie", "movie", "movie", "…
-$ DVD            &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",…
-$ BoxOffice      &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",…
-$ Production     &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",…
-$ Website        &lt;chr&gt; "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",…
-$ Response       &lt;chr&gt; "True", "True", "True", "True", "True", "True", "True",…
-$ Source         &lt;chr&gt; "Internet Movie Database", "Internet Movie Database", "…
-$ Value          &lt;chr&gt; "7.5/10", "6.6/10", "7.1/10", "6.7/10", "6.7/10", "5.8/…
-$ Error          &lt;chr&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
-$ Season         &lt;chr&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
-$ Episode        &lt;chr&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
-$ seriesID       &lt;chr&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
-$ totalSeasons   &lt;chr&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
-$ Ratings        &lt;lgl&gt; NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA, NA,…
-$ deu_errado     &lt;lgl&gt; FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,…
-$ imdbRating_num &lt;dbl&gt; 7.5, 6.6, 7.1, 6.7, 6.7, 5.8, 5.2, 7.4, 6.0, 7.5, 7.5, …</code></pre>
-</div>
-</div>
-</section>
-<section id="bechdel-by-country" class="level3">
-<h3 class="anchored" data-anchor-id="bechdel-by-country">Bechdel by Country</h3>
-<p>Japan and Canada are the countries with the clearest trends of change. The others seem stagnant. Brazil has 45 movies analyzed and doesn’t look different from Germany, the UK, the US or France.</p>
-<div class="cell">
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/index_files/figure-html/unnamed-chunk-13-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<section id="brazilian-movies" class="level4">
-<h4 class="anchored" data-anchor-id="brazilian-movies">Brazilian movies</h4>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1">bechdel_com_imdb <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb12-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Country, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Brazil"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb12-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(year, Title, rating) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb12-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(rating) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb12-5">  knitr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kable</span>()</span></code></pre></div></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: right;">year</th>
-<th style="text-align: left;">Title</th>
-<th style="text-align: right;">rating</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: right;">2007</td>
-<td style="text-align: left;">Estomago: A Gastronomic Story</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2007</td>
-<td style="text-align: left;">You, Me and Him</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2009</td>
-<td style="text-align: left;">The Secret of Kells</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2011</td>
-<td style="text-align: left;">Samsara</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">Boy and the World</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2014</td>
-<td style="text-align: left;">Ardor</td>
-<td style="text-align: right;">0</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2002</td>
-<td style="text-align: left;">City of God</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2003</td>
-<td style="text-align: left;">Fear X</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2011</td>
-<td style="text-align: left;">Rio</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2012</td>
-<td style="text-align: left;">Two Rabbits</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">Vai que dá Certo</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2014</td>
-<td style="text-align: left;">Trash</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2014</td>
-<td style="text-align: left;">Futuro Beach</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2018</td>
-<td style="text-align: left;">Tito and the Birds</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2019</td>
-<td style="text-align: left;">Bacurau</td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">1985</td>
-<td style="text-align: left;">Kiss of the Spider Woman</td>
-<td style="text-align: right;">2</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2003</td>
-<td style="text-align: left;">The Man Who Copied</td>
-<td style="text-align: right;">2</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2009</td>
-<td style="text-align: left;">From Beginning to End</td>
-<td style="text-align: right;">2</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2019</td>
-<td style="text-align: left;">Turma da Mônica: Laços</td>
-<td style="text-align: right;">2</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">1986</td>
-<td style="text-align: left;">Hour of the Star</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">1998</td>
-<td style="text-align: left;">Central Station</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2004</td>
-<td style="text-align: left;">Nina</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2005</td>
-<td style="text-align: left;">Æon Flux</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2007</td>
-<td style="text-align: left;">Elite Squad</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2008</td>
-<td style="text-align: left;">Blindness</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2008</td>
-<td style="text-align: left;">Lion’s Den</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2010</td>
-<td style="text-align: left;">So Hard to Forget</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2011</td>
-<td style="text-align: left;">Fast Five</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2011</td>
-<td style="text-align: left;">Found Memories</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2012</td>
-<td style="text-align: left;">Neighboring Sounds</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2012</td>
-<td style="text-align: left;">Tabu</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2012</td>
-<td style="text-align: left;">Snezhnaya koroleva</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">Reaching for the Moon</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">Open Road</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">My Mom Is a Character</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">Brazilian Western</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2013</td>
-<td style="text-align: left;">Time and the Wind</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2014</td>
-<td style="text-align: left;">August Winds</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2014</td>
-<td style="text-align: left;">The Way He Looks</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2014</td>
-<td style="text-align: left;">Last Night</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2015</td>
-<td style="text-align: left;">Neon Bull</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2015</td>
-<td style="text-align: left;">The Second Mother</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2016</td>
-<td style="text-align: left;">Aquarius</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: right;">2017</td>
-<td style="text-align: left;">Call Me by Your Name</td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="odd">
-<td style="text-align: right;">2018</td>
-<td style="text-align: left;">The Heiresses</td>
-<td style="text-align: right;">3</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-</section>
-</section>
-<section id="award-winning-movies" class="level3">
-<h3 class="anchored" data-anchor-id="award-winning-movies">Award-winning Movies</h3>
-<p>The dataset includes awards information. Movies without awards don’t stand apart from award-winning movies in terms of Bechdel rating, which indicates that sexism is not related to a movie’s success.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1">bechdel_por_decada_e_premiacao <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel_com_imdb <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb13-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb13-3">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">premiacao =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">case_when</span>(</span>
-<span id="cb13-4">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Awards, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"N/A"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.na</span>(Awards) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"z Sem Premiação"</span>,</span>
-<span id="cb13-5">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Awards, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Won.*Oscar"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"a Vencedor de Oscar"</span>,</span>
-<span id="cb13-6">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Awards, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Won.*(BAFTA|Golden Globe)"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"b Vencedor de BAFTA/Golden Globe"</span>,</span>
-<span id="cb13-7">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Awards, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Nominated"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"c Nomeado ao Oscar/BAFTA/Golden Globe"</span>,</span>
-<span id="cb13-8">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Awards, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"win"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"d Vencedor de outros prêmios"</span>,</span>
-<span id="cb13-9">      <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_detect</span>(Awards, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"nomination"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"d Nomeado a outros prêmios"</span>,</span>
-<span id="cb13-10">      <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"e Outro"</span></span>
-<span id="cb13-11">    )</span>
-<span id="cb13-12">  ) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb13-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">count</span>(premiacao, decada, indice_bechdel, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.drop =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>)</span>
-<span id="cb13-14">  </span>
-<span id="cb13-15">bechdel_por_decada_e_premiacao <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb13-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(decada <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1940</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb13-17">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> decada, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> indice_bechdel, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> n)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb13-18">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_col</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"fill"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"black"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">width =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb13-19">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_fill_brewer</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">palette =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"RdBu"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">guide =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"none"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb13-20">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Década"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Proporção"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Evolução dos Ratings Bechdel pelas Décadas"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb13-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_y_continuous</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">labels =</span> scales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span>percent) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb13-22">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(</span>
-<span id="cb13-23">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">panel.grid =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">element_blank</span>()</span>
-<span id="cb13-24">  ) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb13-25">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">facet_wrap</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">vars</span>(premiacao), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ncol =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/index_files/figure-html/unnamed-chunk-15-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-</section>
-<section id="imdb-rating" class="level3">
-<h3 class="anchored" data-anchor-id="imdb-rating">IMDB rating</h3>
-<p>IMDB ratings also don’t differ between movies that passed and movies that failed the Bechdel test.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1">bechdel_por_decada_e_pais <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel_por_decada_e_pais <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb14-3">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">imdbVotes =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">parse_number</span>(imdbVotes),</span>
-<span id="cb14-4">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">passou_no_teste =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">case_when</span>(</span>
-<span id="cb14-5">      rating <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%in%</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Sim"</span>,</span>
-<span id="cb14-6">      <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Não"</span></span>
-<span id="cb14-7">    )</span>
-<span id="cb14-8">  )</span>
-<span id="cb14-9">bechdel_nota_por_decada <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> bechdel_por_decada_e_pais <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">group_by</span>(pais) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">group_by</span>(pais, decada, passou_no_teste) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summarise</span>(</span>
-<span id="cb14-14">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">imdb_media =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(imdbRating_num, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">na.rm =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>),</span>
-<span id="cb14-15">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">imdb_dp =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sd</span>(imdbRating_num, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">na.rm =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>),</span>
-<span id="cb14-16">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">imdb_inf =</span> imdb_media <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>imdb_dp,</span>
-<span id="cb14-17">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">imdb_sup =</span> imdb_media <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>imdb_dp</span>
-<span id="cb14-18">  )</span>
-<span id="cb14-19"></span>
-<span id="cb14-20">bechdel_nota_por_decada <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> </span>
-<span id="cb14-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(decada <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1940</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb14-22">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> decada, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> imdb_media, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> passou_no_teste)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-23">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_line</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-24">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-25">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_jitter</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> bechdel_por_decada_e_pais <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">filter</span>(decada <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1940</span>), <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> imdbRating_num), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.05</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-26">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_ribbon</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ymin =</span> imdb_inf, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ymax =</span> imdb_sup, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> passou_no_teste), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-27">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">facet_wrap</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">vars</span>(pais)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-28">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Década"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Nota IMDB"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Passou no Teste"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Passou no Teste"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Notas do IMDB vs Teste de Bechdel"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-29">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">breaks =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1950</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2020</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb14-30">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"top"</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/index_files/figure-html/unnamed-chunk-16-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>What did you think of the analyses? Let us know! It’s a topic worth discussing by everyone.</p>
-
-
-</section>
-</section>
-
- ]]></description>
-  <category>analysis</category>
-  <category>ggplot2</category>
-  <category>tidyverse</category>
-  <category>api</category>
-  <category>imdb</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/</guid>
-  <pubDate>Tue, 09 Jun 2020 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/bechdel.webp" medium="image" type="image/webp"/>
 </item>
 </channel>
 </rss>

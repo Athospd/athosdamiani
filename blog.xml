@@ -34,7 +34,10 @@ font-style: inherit;">library</span>(survival)</span>
 <span id="cb1-2"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">library</span>(ggplot2)</span>
-<span id="cb1-3">n_fmt <span class="ot" style="color: #003B4F;
+<span id="cb1-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(patchwork)</span>
+<span id="cb1-4">n_fmt <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -46,7 +49,7 @@ background-color: null;
 font-style: inherit;">big.mark =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">","</span>)</span>
-<span id="cb1-4">f2 <span class="ot" style="color: #003B4F;
+<span id="cb1-5">f2 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -56,7 +59,7 @@ background-color: null;
 font-style: inherit;">sprintf</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"%.2f"</span>, x)</span>
-<span id="cb1-5">pct <span class="ot" style="color: #003B4F;
+<span id="cb1-6">pct <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -156,6 +159,421 @@ font-style: inherit;">summary</span>(km_pop)</span></code></pre></div></div>
    20      2       1    0.333   0.272       0.0673            1</code></pre>
 </div>
 </div>
+<div class="cell">
+<details class="code-fold">
+<summary>Draw the popsicles and their staircase</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">seen <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(pop, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(id, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"C"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>)))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_segment</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xend =</span> time), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"grey65"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> pop[pop<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, ], <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> time), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">shape =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">15</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_segment</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> pop[pop<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, ], <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> time, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xend =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linetype =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dashed"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_text</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> pop[pop<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, ], <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">41.5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"?"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">limits =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">42</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"minutes"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"what we saw"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"pink: melted   dashed: stopped watching"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-8">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>()</span>
+<span id="cb6-9">stairs <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">t =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, km_pop<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">s =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, km_pop<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>surv)), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(t, s)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_step</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.3</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2f9e6a"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">annotate</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"point"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">30</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">shape =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">stroke =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">annotate</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"text"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1 of 3 melts"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1 of 2 melts"</span>),</span>
+<span id="cb6-13">           <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">hjust =</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.08</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">vjust =</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-14">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">limits =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">32</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">30</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-15">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_y_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">limits =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1/3"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2/3"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-16">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"minutes"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"share still frozen"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Kaplan-Meier"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb6-17">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>()</span>
+<span id="cb6-18">seen <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> stairs</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="864"></p>
+<figcaption>Toy example. Left: what we saw, with B’s unknown ending as a dashed line. Right: the Kaplan-Meier staircase built from those three rows; the + marks where B leaves without a step.</figcaption>
+</figure>
+</div>
+</div>
+</div>
 <p>At minute 10, one of three melts, so 2/3 are left. At minute 20, one of the two still frozen melts, so 1/3 is left. At minute 30, B leaves without a step: its fate is carried forward, not guessed.</p>
 <p>That staircase is what a survival tree puts in its leaves. A normal classification tree leaf returns one number, a default rate. A survival tree leaf returns a whole curve, built from everyone who landed in that leaf. A new loan walks down the tree to a leaf and gets handed a curve, and the 3-, 6- and 12-month default probabilities are all read off it.</p>
 </section>
@@ -163,22 +581,22 @@ font-style: inherit;">summary</span>(km_pop)</span></code></pre></div></div>
 <h2 class="anchored" data-anchor-id="a-simulated-portfolio">A simulated portfolio</h2>
 <p>For the bigger pictures I simulate 6,000 loans. Each has a risk score <code>x</code> between 0 and 1 and a yes/no flag <code>z</code>. The true time to default is Weibull, with a risk that grows with both. Each loan also has an age at the snapshot, between 0 and 36 months: a loan is censored at its age if it hasn’t defaulted yet.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="fu" style="color: #4758AB;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">20261211</span>)</span>
-<span id="cb6-2">N <span class="ot" style="color: #003B4F;
+<span id="cb7-2">N <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">6000</span></span>
-<span id="cb6-3">x <span class="ot" style="color: #003B4F;
+<span id="cb7-3">x <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">runif</span>(N)</span>
-<span id="cb6-4">z <span class="ot" style="color: #003B4F;
+<span id="cb7-4">z <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -187,7 +605,7 @@ background-color: null;
 font-style: inherit;">1</span>, <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.35</span>)</span>
-<span id="cb6-5">eta <span class="ot" style="color: #003B4F;
+<span id="cb7-5">eta <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
 background-color: null;
@@ -206,7 +624,7 @@ background-color: null;
 font-style: inherit;">*</span> z                       <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># log relative risk</span></span>
-<span id="cb6-6">true_time <span class="ot" style="color: #003B4F;
+<span id="cb7-6">true_time <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
 background-color: null;
@@ -231,7 +649,7 @@ background-color: null;
 font-style: inherit;">/</span> <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1.3</span>)</span>
-<span id="cb6-7">age <span class="ot" style="color: #003B4F;
+<span id="cb7-7">age <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -242,25 +660,25 @@ background-color: null;
 font-style: inherit;">36</span>)                                <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># months since the loan was opened</span></span>
-<span id="cb6-8">sim <span class="ot" style="color: #003B4F;
+<span id="cb7-8">sim <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">data.frame</span>(x, z, eta,</span>
-<span id="cb6-9">                  <span class="at" style="color: #657422;
+<span id="cb7-9">                  <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">time =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">pmin</span>(true_time, age),</span>
-<span id="cb6-10">                  <span class="at" style="color: #657422;
+<span id="cb7-10">                  <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">event =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">as.integer</span>(true_time <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">&lt;=</span> age),</span>
-<span id="cb6-11">                  age)</span>
-<span id="cb6-12"><span class="fu" style="color: #4758AB;
+<span id="cb7-11">                  age)</span>
+<span id="cb7-12"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">c</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -285,7 +703,7 @@ font-style: inherit;">$</span>event))</span></code></pre></div></div>
 <p>A classification tree splits to make each side purer. A survival tree splits to make the two sides <em>survive differently</em>. The classic yardstick is the log-rank statistic, used by random survival forests (<a href="https://arxiv.org/abs/0811.1645">Ishwaran et al., 2008</a>) and by scikit-survival’s <a href="https://scikit-survival.readthedocs.io/"><code>SurvivalTree</code></a>. At every default time, it compares how many defaults each side had with how many it should have had if both sides shared one curve. Large gaps between observed and expected, added up over time, give a large statistic.</p>
 <p><code>survdiff()</code> computes it. Here is the root split: try a grid of cuts on the score and keep the one with the largest <img src="https://latex.codecogs.com/png.latex?%5Cchi%5E2">.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">cuts <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1">cuts <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -302,7 +720,7 @@ background-color: null;
 font-style: inherit;">by =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.025</span>))</span>
-<span id="cb8-2">chisq <span class="ot" style="color: #003B4F;
+<span id="cb9-2">chisq <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -324,14 +742,14 @@ background-color: null;
 font-style: inherit;">data =</span> sim)<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>chisq)</span>
-<span id="cb8-3">best_cut <span class="ot" style="color: #003B4F;
+<span id="cb9-3">best_cut <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">unname</span>(cuts[<span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">which.max</span>(chisq)])</span>
-<span id="cb8-4"><span class="fu" style="color: #4758AB;
+<span id="cb9-4"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">c</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -348,7 +766,7 @@ font-style: inherit;">max</span>(chisq))</span></code></pre></div></div>
 <div class="cell">
 <details class="code-fold">
 <summary>Plot the scan</summary>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><span class="fu" style="color: #4758AB;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -361,7 +779,7 @@ background-color: null;
 font-style: inherit;">aes</span>(cut, chisq)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb10-2">  <span class="fu" style="color: #4758AB;
+<span id="cb11-2">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -378,7 +796,7 @@ background-color: null;
 font-style: inherit;">"#3b82c4"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb10-3">  <span class="fu" style="color: #4758AB;
+<span id="cb11-3">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_vline</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -393,7 +811,7 @@ background-color: null;
 font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb10-4">  <span class="fu" style="color: #4758AB;
+<span id="cb11-4">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -404,21 +822,21 @@ background-color: null;
 font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"log-rank χ²"</span>,</span>
-<span id="cb10-5">       <span class="at" style="color: #657422;
+<span id="cb11-5">       <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"Simulated data: 6,000 loans, one score"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb10-6">  <span class="fu" style="color: #4758AB;
+<span id="cb11-6">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
 </details>
 <div class="cell-output-display">
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="768"></p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-7-1.png" class="img-fluid figure-img" width="768"></p>
 <figcaption>Log-rank χ² for every candidate cut on the score, simulated portfolio. The best cut is the tree’s root split.</figcaption>
 </figure>
 </div>
@@ -432,7 +850,7 @@ font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
 <h2 class="anchored" data-anchor-id="the-six-month-window">The six-month window</h2>
 <p>Now the classifier’s side. Its label is “defaulted within six months”, and that label needs six months of history. A loan opened last month doesn’t have one, so it’s dropped.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1">old <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1">old <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> sim<span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -441,7 +859,7 @@ background-color: null;
 font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">6</span></span>
-<span id="cb11-2"><span class="fu" style="color: #4758AB;
+<span id="cb12-2"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">c</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -469,17 +887,309 @@ font-style: inherit;">!</span>old]))</span></code></pre></div></div>
       977.0000000         0.1628333        57.0000000 </code></pre>
 </div>
 </div>
-<p>In this simulated portfolio that’s 977 loans out of 6,000, the newest 16%. 57 of them have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those early defaults. The window also builds in a lag: every new loan waits six months before it can teach the model anything.</p>
-<p>The survival version keeps every loan. A two-month-old loan says: no default in months one and two, unknown after that. And because it returns a curve, three months, six or twelve come from the same model. The classifier needs one label, and one model, per horizon.</p>
-<p>Does it pay off? In the <a href="https://arxiv.org/abs/1908.03385">GBST paper</a> (Bai, Zheng and Shen), the survival model had a higher C-index than an otherwise similar XGBoost classifier on both datasets. On Lending Club the margin is small: 0.6867 against 0.6809, with intervals of 0.6735–0.6999 and 0.6665–0.6953 that overlap. On the private 360 Finance data it’s larger: 0.7997 against 0.7742.</p>
-<p>The costs are real too. The authors describe training on a large dataset as “very time-costly”, and build each tree on a random subsample. And even they trimmed data: on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the loans by age</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1">sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>status <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ifelse</span>(old, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"kept"</span>, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ifelse</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dropped, already defaulted"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dropped"</span>))</span>
+<span id="cb14-2">sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>jitter <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">runif</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(sim))</span>
+<span id="cb14-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(sim, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(age, jitter, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> status)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">annotate</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rect"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xmin =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xmax =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ymin =</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">Inf</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ymax =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">Inf</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fill =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.08</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> sim[sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>status <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dropped, already defaulted"</span>, ], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> sim[sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>status <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dropped, already defaulted"</span>, ], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_vline</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xintercept =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linetype =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dashed"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-8">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_reverse</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">36</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">24</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-9">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_colour_manual</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">kept =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#3b82c4"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">dropped =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"grey70"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dropped, already defaulted"</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"loan age at the snapshot (months)"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Simulated data"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb14-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">axis.text.y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">element_blank</span>(), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">panel.grid.major.y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">element_blank</span>(), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"top"</span>)</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Every simulated loan by its age at the snapshot (height is random jitter). Loans younger than six months have no six-month label and are dropped, including the ones that already defaulted.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>Dropped:</strong> 977 of 6,000 loans, the newest 16%.</li>
+<li><strong>Lost early defaults:</strong> 57 of the dropped loans have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those defaults.</li>
+<li><strong>A built-in lag:</strong> every new loan waits six months before it can teach the model anything.</li>
+</ul>
+<p>The survival version keeps every loan:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>classifier</th>
+<th>survival model</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>a 2-month-old loan</td>
+<td>dropped</td>
+<td>“no default in months 1 and 2, unknown after”</td>
+</tr>
+<tr class="even">
+<td>output</td>
+<td>one probability</td>
+<td>a curve over time</td>
+</tr>
+<tr class="odd">
+<td>3-, 6- and 12-month risk</td>
+<td>one label and one model per horizon</td>
+<td>read off the same curve</td>
+</tr>
+</tbody>
+</table>
+<p>Does it pay off? The <a href="https://arxiv.org/abs/1908.03385">GBST paper</a> (Bai, Zheng and Shen) compares its survival model with an otherwise similar XGBoost classifier. C-index, with the paper’s intervals:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>dataset</th>
+<th>GBST (survival)</th>
+<th>XGBoost classifier</th>
+<th>difference</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Lending Club</td>
+<td>0.6867 (0.6735–0.6999)</td>
+<td>0.6809 (0.6665–0.6953)</td>
+<td>small, intervals overlap</td>
+</tr>
+<tr class="even">
+<td>360 Finance (private)</td>
+<td>0.7997</td>
+<td>0.7742</td>
+<td>larger</td>
+</tr>
+</tbody>
+</table>
+<p>The costs are real too, by the authors’ own account:</p>
+<ul>
+<li><strong>Training time:</strong> they describe training on a large dataset as “very time-costly”, and build each tree on a random subsample.</li>
+<li><strong>Data trimmed anyway:</strong> on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.</li>
+</ul>
 </section>
 <section id="rows-that-grow" class="level2">
 <h2 class="anchored" data-anchor-id="rows-that-grow">Rows that grow</h2>
 <p>There are two ways to hand survival data to a model. <strong>Compact</strong>: one row per loan, with a time and a flag, like the popsicles. Kaplan-Meier, log-rank trees and Cox models read this directly. <strong>Expanded</strong>: one row per loan for every month it was at risk, labelled 1 only in the month it defaults. That’s a person-period table, and any ordinary classifier can learn a monthly hazard from it. GBST trains on this kind of table.</p>
 <p>Three toy loans: A was watched for six months without defaulting, B defaulted in month three, C is two months old.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1">loans <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1">loans <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -514,7 +1224,7 @@ background-color: null;
 font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>))</span>
-<span id="cb13-2">pp <span class="ot" style="color: #003B4F;
+<span id="cb15-2">pp <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -528,14 +1238,14 @@ font-style: inherit;">nrow</span>(loans)), <span class="cf" style="color: #003B4
 background-color: null;
 font-weight: bold;
 font-style: inherit;">function</span>(i) {</span>
-<span id="cb13-3">  m <span class="ot" style="color: #003B4F;
+<span id="cb15-3">  m <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">seq_len</span>(loans<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>time[i])</span>
-<span id="cb13-4">  <span class="fu" style="color: #4758AB;
+<span id="cb15-4">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -560,14 +1270,14 @@ background-color: null;
 font-style: inherit;">==</span> loans<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>time[i]))</span>
-<span id="cb13-5">}))</span>
-<span id="cb13-6"><span class="fu" style="color: #4758AB;
+<span id="cb15-5">}))</span>
+<span id="cb15-6"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">nrow</span>(pp)</span></code></pre></div></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>[1] 11</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1">pp[pp<span class="sc" style="color: #5E5E5E;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1">pp[pp<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>id <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -583,9 +1293,300 @@ font-style: inherit;">"A"</span>, ]</span></code></pre></div></div>
 11  C     2 0</code></pre>
 </div>
 </div>
+<div class="cell">
+<details class="code-fold">
+<summary>Draw the compact and expanded tables</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1">ids <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"C"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>)</span>
+<span id="cb19-2">compact <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rbind</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">id =</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>id, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">col =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"time"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">val =</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time),</span>
+<span id="cb19-3">                 <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">id =</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>id, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">col =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"event"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">val =</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event))</span>
+<span id="cb19-4">p_compact <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(compact, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(col, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"time"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"event"</span>)), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(id, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> ids))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_tile</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fill =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"grey93"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> val), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"compact: 3 rows"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-8">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">panel.grid =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">element_blank</span>())</span>
+<span id="cb19-9">p_expanded <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(pp, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(month, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(id, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> ids))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_tile</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fill =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(y)), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> y), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_fill_manual</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0"</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d7e7f5"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1"</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#f4a6bf"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">guide =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"none"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"month"</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">expand =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-14">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"expanded:"</span>, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(pp), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"rows"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb19-15">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">panel.grid =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">element_blank</span>())</span>
+<span id="cb19-16">p_compact <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> p_expanded <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plot_layout</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">widths =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>))</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-11-1.png" class="img-fluid figure-img" width="864"></p>
+<figcaption>Toy example. The same three loans, compact (one row each) and expanded (one row per month at risk, 1 only in the month of default).</figcaption>
+</figure>
+</div>
+</div>
+</div>
 <p>Three rows become 11. The price is rows, and the clock sets it. For the simulated portfolio:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1">rows <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1">rows <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -594,7 +1595,7 @@ background-color: null;
 font-style: inherit;">loans    =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">nrow</span>(sim),</span>
-<span id="cb17-2">          <span class="at" style="color: #657422;
+<span id="cb20-2">          <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">by_month =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -603,7 +1604,7 @@ background-color: null;
 font-style: inherit;">ceiling</span>(sim<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>time)),</span>
-<span id="cb17-3">          <span class="at" style="color: #657422;
+<span id="cb20-3">          <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">by_week  =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -620,7 +1621,7 @@ background-color: null;
 font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">12</span>)),</span>
-<span id="cb17-4">          <span class="at" style="color: #657422;
+<span id="cb20-4">          <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">by_day   =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -637,7 +1638,7 @@ background-color: null;
 font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">12</span>)))</span>
-<span id="cb17-5"><span class="fu" style="color: #4758AB;
+<span id="cb20-5"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">n_fmt</span>(rows)</span></code></pre></div></div>
 <div class="cell-output cell-output-stdout">
@@ -652,7 +1653,7 @@ font-style: inherit;">n_fmt</span>(rows)</span></code></pre></div></div>
 <h2 class="anchored" data-anchor-id="two-losses-loan-by-loan">Two losses, loan by loan</h2>
 <p>The same three loans, graded the traditional way. Only A and B have a six-month label (C is too young). Say a toy classifier gives them 15% and 65%:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1">p <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb22-1">p <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -665,7 +1666,7 @@ background-color: null;
 font-style: inherit;">B =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.65</span>)</span>
-<span id="cb19-2">y <span class="ot" style="color: #003B4F;
+<span id="cb22-2">y <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -678,7 +1679,7 @@ background-color: null;
 font-style: inherit;">B =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">1</span>)</span>
-<span id="cb19-3">ce <span class="ot" style="color: #003B4F;
+<span id="cb22-3">ce <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -701,7 +1702,7 @@ background-color: null;
 font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">-</span> p))</span>
-<span id="cb19-4"><span class="fu" style="color: #4758AB;
+<span id="cb22-4"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -719,9 +1720,217 @@ font-style: inherit;">3</span>)</span></code></pre></div></div>
 </div>
 <p>Each loan gets its cross-entropy, and the two are averaged. Loan C never enters.</p>
 <p>The Cox partial likelihood works differently. It only fires at default times, and the only default here is B, in month three. At that instant the <strong>risk set</strong> is everyone still being watched: A and B. C left at month two, so it isn’t there. The loss asks how much of the odds the model spread over the risk set went to the loan that defaulted:</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Draw the risk set</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb24-1">rs <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">transform</span>(loans, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">status =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"in the risk set"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"in the risk set, defaults"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left before month 3"</span>))</span>
+<span id="cb24-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(rs, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(id, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> ids))) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_segment</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xend =</span> time, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> status), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> rs[rs<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, ], <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> time), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">shape =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">15</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_text</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> rs[rs<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, ], <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> time <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">label =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"?"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_vline</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xintercept =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linetype =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dashed"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_colour_manual</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">values =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"in the risk set"</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#3b82c4"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"in the risk set, defaults"</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d6336c"</span>,</span>
+<span id="cb24-8">                                 <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left before month 3"</span> <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"grey75"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-9">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"month"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb24-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>() <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">legend.position =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"top"</span>)</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-14-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Toy example. At B’s default in month 3, the risk set is A and B. C was censored at month 2, so it never shares a risk set with a default.</figcaption>
+</figure>
+</div>
+</div>
+</div>
 <p><img src="https://latex.codecogs.com/png.latex?%0A%5Cell%20=%20-%5Clog%20%5Cfrac%7Be%5E%7Br_B%7D%7D%7Be%5E%7Br_A%7D%20+%20e%5E%7Br_B%7D%7D%0A"></p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb21-1">cox_loss <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1">cox_loss <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -729,7 +1938,7 @@ font-weight: bold;
 font-style: inherit;">function</span>(r) {                  <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># r = risk scores for A, B, C; one event: B at month 3</span></span>
-<span id="cb21-2">  at_risk <span class="ot" style="color: #003B4F;
+<span id="cb25-2">  at_risk <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> loans<span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -738,7 +1947,7 @@ background-color: null;
 font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">3</span></span>
-<span id="cb21-3">  <span class="sc" style="color: #5E5E5E;
+<span id="cb25-3">  <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">-</span>(r[<span class="dv" style="color: #AD0000;
 background-color: null;
@@ -751,8 +1960,8 @@ background-color: null;
 font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">exp</span>(r[at_risk]))))</span>
-<span id="cb21-4">}</span>
-<span id="cb21-5"><span class="fu" style="color: #4758AB;
+<span id="cb25-4">}</span>
+<span id="cb25-5"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">cox_loss</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -774,7 +1983,7 @@ font-style: inherit;">0</span>))</span></code></pre></div></div>
 <h2 class="anchored" data-anchor-id="adding-a-second-tree">Adding a second tree</h2>
 <p>Boosting doesn’t average trees. It adds their raw scores and squashes the sum once at the end: a sigmoid for a monthly hazard, an exponential for a Cox risk. Here are two rounds on the 11-row table, with the XGBoost leaf weight <img src="https://latex.codecogs.com/png.latex?w%20=%20-%5Csum%20g%20/%20%5Csum%20h">.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1">bce <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1">bce <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
 background-color: null;
@@ -800,7 +2009,7 @@ background-color: null;
 font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">-</span> h))</span>
-<span id="cb23-2">h1 <span class="ot" style="color: #003B4F;
+<span id="cb27-2">h1 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -809,12 +2018,12 @@ background-color: null;
 font-style: inherit;">$</span>y)                            <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># tree 1: one leaf, hazard 1/11 everywhere</span></span>
-<span id="cb23-3">f1 <span class="ot" style="color: #003B4F;
+<span id="cb27-3">f1 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">qlogis</span>(h1)</span>
-<span id="cb23-4">g <span class="ot" style="color: #003B4F;
+<span id="cb27-4">g <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> h1 <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -823,7 +2032,7 @@ background-color: null;
 font-style: inherit;">$</span>y                              <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># gradient and hessian of the log loss</span></span>
-<span id="cb23-5">hs <span class="ot" style="color: #003B4F;
+<span id="cb27-5">hs <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> h1 <span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -832,7 +2041,7 @@ background-color: null;
 font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">-</span> h1)</span>
-<span id="cb23-6">in_B <span class="ot" style="color: #003B4F;
+<span id="cb27-6">in_B <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> pp<span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -843,7 +2052,7 @@ background-color: null;
 font-style: inherit;">"B"</span>                         <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># tree 2 splits {A, C} from {B}</span></span>
-<span id="cb23-7">w <span class="ot" style="color: #003B4F;
+<span id="cb27-7">w <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -858,7 +2067,7 @@ background-color: null;
 font-style: inherit;">rep</span>(hs, <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">nrow</span>(pp)), in_B, sum)</span>
-<span id="cb23-8">h2 <span class="ot" style="color: #003B4F;
+<span id="cb27-8">h2 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -871,7 +2080,7 @@ background-color: null;
 font-style: inherit;">"TRUE"</span>], w[<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"FALSE"</span>]))</span>
-<span id="cb23-9"><span class="fu" style="color: #4758AB;
+<span id="cb27-9"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -896,7 +2105,7 @@ background-color: null;
 font-style: inherit;">unname</span>(w[<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"TRUE"</span>]),</span>
-<span id="cb23-10">        <span class="at" style="color: #657422;
+<span id="cb27-10">        <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">hazard_AC =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -913,7 +2122,7 @@ background-color: null;
 font-style: inherit;">+</span> w[[<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"TRUE"</span>]]),</span>
-<span id="cb23-11">        <span class="at" style="color: #657422;
+<span id="cb27-11">        <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">loss_tree2 =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -932,7 +2141,7 @@ font-style: inherit;">3</span>)</span></code></pre></div></div>
 <p>The loss falls from 3.35 to 2.80. A and C’s monthly hazard drops to 3.2%, and B’s jumps to 65.3%. But look at B’s paying months: their loss went from 0.10 to 1.06. The tree can’t tell month one from month three, so B gets the same hazard every month. Give the trees a month feature, or a value per month in each leaf, as GBST does, and that goes away.</p>
 <p>The Cox version, with the same split, couples the loans through the gradient. At scores of zero, A’s gradient is +0.5 (blamed for its share of the odds), B’s is −0.5 (pulled up), and C’s is 0. With hessians of 0.25, the leaf weights come out at −2 and +2:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1">r2 <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1">r2 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -953,7 +2162,7 @@ background-color: null;
 font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">2</span>)</span>
-<span id="cb25-2"><span class="fu" style="color: #4758AB;
+<span id="cb29-2"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">cox_loss</span>(r2)</span></code></pre></div></div>
 <div class="cell-output cell-output-stdout">
@@ -968,7 +2177,7 @@ font-style: inherit;">cox_loss</span>(r2)</span></code></pre></div></div>
 <p>A Cox score is only relative. To turn it into a probability you need a baseline cumulative hazard, estimated at each default time with Breslow’s formula. Here there’s one step, one default over the summed risk of the risk set:</p>
 <p><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20H_0(3)%20=%20%5Cfrac%7B1%7D%7Be%5E%7Br_A%7D%20+%20e%5E%7Br_B%7D%7D%20=%20%5Cfrac%7B1%7D%7Be%5E%7B-2%7D%20+%20e%5E%7B2%7D%7D%0A"></p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1">fit <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1">fit <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -985,7 +2194,7 @@ background-color: null;
 font-style: inherit;">cbind</span>(loans, <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">r2 =</span> r2))</span>
-<span id="cb27-2">H0 <span class="ot" style="color: #003B4F;
+<span id="cb31-2">H0 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1006,7 +2215,7 @@ background-color: null;
 font-style: inherit;">3</span>)<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>cumhaz</span>
-<span id="cb27-3">P6 <span class="ot" style="color: #003B4F;
+<span id="cb31-3">P6 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
 background-color: null;
@@ -1033,7 +2242,7 @@ background-color: null;
 font-style: inherit;">B =</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">2</span>)))</span>
-<span id="cb27-4"><span class="fu" style="color: #4758AB;
+<span id="cb31-4"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1050,7 +2259,7 @@ font-style: inherit;">3</span>)</span></code></pre></div></div>
 <p>Loan A’s chance of defaulting by month six is 1.8%, and B’s is 62.5%. Ask for three months, six or twelve: after month three the answers never change. One default bought one step, and the curve stays flat forever.</p>
 <p>More defaults buy more steps. Six loans, with three defaults in three different months:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1">L6 <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb33-1">L6 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1099,7 +2308,7 @@ background-color: null;
 font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>))</span>
-<span id="cb29-2">s6 <span class="ot" style="color: #003B4F;
+<span id="cb33-2">s6 <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1128,7 +2337,7 @@ background-color: null;
 font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">6</span>))</span>
-<span id="cb29-3"><span class="fu" style="color: #4758AB;
+<span id="cb33-3"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1145,7 +2354,7 @@ background-color: null;
 font-style: inherit;">kaplan_meier =</span> s6<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>surv,</span>
-<span id="cb29-4">                 <span class="at" style="color: #657422;
+<span id="cb33-4">                 <span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">nelson_aalen =</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1168,7 +2377,7 @@ font-style: inherit;">2</span>)</span></code></pre></div></div>
 <div class="cell">
 <details class="code-fold">
 <summary>Kaplan-Meier on growing samples</summary>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1">grid <span class="ot" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb35-1">grid <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1181,7 +2390,7 @@ background-color: null;
 font-style: inherit;">by =</span> <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.1</span>)</span>
-<span id="cb31-2">km_n <span class="ot" style="color: #003B4F;
+<span id="cb35-2">km_n <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1201,7 +2410,7 @@ font-style: inherit;">6000</span>), <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">function</span>(n) {</span>
-<span id="cb31-3">  s <span class="ot" style="color: #003B4F;
+<span id="cb35-3">  s <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1226,7 +2435,7 @@ background-color: null;
 font-style: inherit;">extend =</span> <span class="cn" style="color: #8f5902;
 background-color: null;
 font-style: inherit;">TRUE</span>)</span>
-<span id="cb31-4">  <span class="fu" style="color: #4758AB;
+<span id="cb35-4">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1245,8 +2454,8 @@ background-color: null;
 font-style: inherit;">surv =</span> s<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>surv)</span>
-<span id="cb31-5">}))</span>
-<span id="cb31-6">km_n<span class="sc" style="color: #5E5E5E;
+<span id="cb35-5">}))</span>
+<span id="cb35-6">km_n<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>n <span class="ot" style="color: #003B4F;
 background-color: null;
@@ -1261,7 +2470,7 @@ background-color: null;
 font-style: inherit;">unique</span>(km_n<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>n))</span>
-<span id="cb31-7">truth <span class="ot" style="color: #003B4F;
+<span id="cb35-7">truth <span class="ot" style="color: #003B4F;
 background-color: null;
 font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
 background-color: null;
@@ -1295,14 +2504,14 @@ background-color: null;
 font-style: inherit;">exp</span>(sim<span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">$</span>eta)))))</span>
-<span id="cb31-8"><span class="fu" style="color: #4758AB;
+<span id="cb35-8"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">ggplot</span>(km_n, <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">aes</span>(t, surv)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb31-9">  <span class="fu" style="color: #4758AB;
+<span id="cb35-9">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1317,7 +2526,7 @@ background-color: null;
 font-style: inherit;">"grey40"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb31-10">  <span class="fu" style="color: #4758AB;
+<span id="cb35-10">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">geom_step</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1326,7 +2535,7 @@ background-color: null;
 font-style: inherit;">"#2f9e6a"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb31-11">  <span class="fu" style="color: #4758AB;
+<span id="cb35-11">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -1337,7 +2546,7 @@ background-color: null;
 font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb31-12">  <span class="fu" style="color: #4758AB;
+<span id="cb35-12">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1354,7 +2563,7 @@ background-color: null;
 font-style: inherit;">36</span>)) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb31-13">  <span class="fu" style="color: #4758AB;
+<span id="cb35-13">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
 background-color: null;
@@ -1371,14 +2580,14 @@ background-color: null;
 font-style: inherit;">"Simulated data"</span>) <span class="sc" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">+</span></span>
-<span id="cb31-14">  <span class="fu" style="color: #4758AB;
+<span id="cb35-14">  <span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
 </details>
 <div class="cell-output-display">
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-16-1.png" class="img-fluid figure-img" width="768"></p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-20-1.png" class="img-fluid figure-img" width="768"></p>
 <figcaption>Kaplan-Meier on the first n loans of the simulated portfolio (solid) against its true survival curve (dashed). More defaults buy more, smaller steps.</figcaption>
 </figure>
 </div>

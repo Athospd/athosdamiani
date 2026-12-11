@@ -463,9 +463,10 @@ window.Quarto = {
 <summary>Packages and helpers</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(survival)</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(ggplot2)</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>n_fmt <span class="ot">&lt;-</span> <span class="cf">function</span>(x) <span class="fu">format</span>(x, <span class="at">big.mark =</span> <span class="st">","</span>)</span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>f2 <span class="ot">&lt;-</span> <span class="cf">function</span>(x) <span class="fu">sprintf</span>(<span class="st">"%.2f"</span>, x)</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>pct <span class="ot">&lt;-</span> <span class="cf">function</span>(x, <span class="at">d =</span> <span class="dv">1</span>) <span class="fu">paste0</span>(<span class="fu">format</span>(<span class="fu">round</span>(<span class="dv">100</span> <span class="sc">*</span> x, d), <span class="at">nsmall =</span> d), <span class="st">"%"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(patchwork)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>n_fmt <span class="ot">&lt;-</span> <span class="cf">function</span>(x) <span class="fu">format</span>(x, <span class="at">big.mark =</span> <span class="st">","</span>)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>f2 <span class="ot">&lt;-</span> <span class="cf">function</span>(x) <span class="fu">sprintf</span>(<span class="st">"%.2f"</span>, x)</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>pct <span class="ot">&lt;-</span> <span class="cf">function</span>(x, <span class="at">d =</span> <span class="dv">1</span>) <span class="fu">paste0</span>(<span class="fu">format</span>(<span class="fu">round</span>(<span class="dv">100</span> <span class="sc">*</span> x, d), <span class="at">nsmall =</span> d), <span class="st">"%"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
 <section id="a-curve-not-a-number" class="level2">
@@ -494,6 +495,37 @@ window.Quarto = {
    20      2       1    0.333   0.272       0.0673            1</code></pre>
 </div>
 </div>
+<div class="cell">
+<details class="code-fold">
+<summary>Draw the popsicles and their staircase</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>seen <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(pop, <span class="fu">aes</span>(<span class="at">y =</span> <span class="fu">factor</span>(id, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">"C"</span>, <span class="st">"B"</span>, <span class="st">"A"</span>)))) <span class="sc">+</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="fu">aes</span>(<span class="at">x =</span> <span class="dv">0</span>, <span class="at">xend =</span> time), <span class="at">linewidth =</span> <span class="fl">2.5</span>, <span class="at">colour =</span> <span class="st">"grey65"</span>) <span class="sc">+</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">data =</span> pop[pop<span class="sc">$</span>event <span class="sc">==</span> <span class="dv">1</span>, ], <span class="fu">aes</span>(<span class="at">x =</span> time), <span class="at">shape =</span> <span class="dv">15</span>, <span class="at">size =</span> <span class="dv">5</span>, <span class="at">colour =</span> <span class="st">"#d6336c"</span>) <span class="sc">+</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="at">data =</span> pop[pop<span class="sc">$</span>event <span class="sc">==</span> <span class="dv">0</span>, ], <span class="fu">aes</span>(<span class="at">x =</span> time, <span class="at">xend =</span> <span class="dv">40</span>), <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> pop[pop<span class="sc">$</span>event <span class="sc">==</span> <span class="dv">0</span>, ], <span class="fu">aes</span>(<span class="at">x =</span> <span class="fl">41.5</span>, <span class="at">label =</span> <span class="st">"?"</span>), <span class="at">size =</span> <span class="dv">6</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">42</span>), <span class="at">breaks =</span> <span class="fu">seq</span>(<span class="dv">0</span>, <span class="dv">40</span>, <span class="dv">10</span>)) <span class="sc">+</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"minutes"</span>, <span class="at">y =</span> <span class="cn">NULL</span>, <span class="at">title =</span> <span class="st">"what we saw"</span>, <span class="at">subtitle =</span> <span class="st">"pink: melted   dashed: stopped watching"</span>) <span class="sc">+</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>stairs <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(<span class="fu">data.frame</span>(<span class="at">t =</span> <span class="fu">c</span>(<span class="dv">0</span>, km_pop<span class="sc">$</span>time), <span class="at">s =</span> <span class="fu">c</span>(<span class="dv">1</span>, km_pop<span class="sc">$</span>surv)), <span class="fu">aes</span>(t, s)) <span class="sc">+</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_step</span>(<span class="at">linewidth =</span> <span class="fl">1.3</span>, <span class="at">colour =</span> <span class="st">"#2f9e6a"</span>) <span class="sc">+</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"point"</span>, <span class="at">x =</span> <span class="dv">30</span>, <span class="at">y =</span> <span class="dv">1</span> <span class="sc">/</span> <span class="dv">3</span>, <span class="at">shape =</span> <span class="dv">3</span>, <span class="at">size =</span> <span class="dv">4</span>, <span class="at">stroke =</span> <span class="fl">1.2</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"text"</span>, <span class="at">x =</span> <span class="fu">c</span>(<span class="dv">10</span>, <span class="dv">20</span>), <span class="at">y =</span> <span class="fu">c</span>(<span class="dv">2</span> <span class="sc">/</span> <span class="dv">3</span>, <span class="dv">1</span> <span class="sc">/</span> <span class="dv">3</span>), <span class="at">label =</span> <span class="fu">c</span>(<span class="st">"1 of 3 melts"</span>, <span class="st">"1 of 2 melts"</span>),</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>           <span class="at">hjust =</span> <span class="sc">-</span><span class="fl">0.08</span>, <span class="at">vjust =</span> <span class="sc">-</span><span class="fl">0.6</span>, <span class="at">colour =</span> <span class="st">"#d6336c"</span>) <span class="sc">+</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">32</span>), <span class="at">breaks =</span> <span class="fu">seq</span>(<span class="dv">0</span>, <span class="dv">30</span>, <span class="dv">10</span>)) <span class="sc">+</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_y_continuous</span>(<span class="at">limits =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>), <span class="at">breaks =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span> <span class="sc">/</span> <span class="dv">3</span>, <span class="dv">2</span> <span class="sc">/</span> <span class="dv">3</span>, <span class="dv">1</span>), <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">"0"</span>, <span class="st">"1/3"</span>, <span class="st">"2/3"</span>, <span class="st">"1"</span>)) <span class="sc">+</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"minutes"</span>, <span class="at">y =</span> <span class="st">"share still frozen"</span>, <span class="at">title =</span> <span class="st">"Kaplan-Meier"</span>) <span class="sc">+</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>seen <span class="sc">+</span> stairs</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-4-1.png" class="img-fluid figure-img" width="864"></p>
+<figcaption>Toy example. Left: what we saw, with B’s unknown ending as a dashed line. Right: the Kaplan-Meier staircase built from those three rows; the + marks where B leaves without a step.</figcaption>
+</figure>
+</div>
+</div>
+</div>
 <p>At minute 10, one of three melts, so 2/3 are left. At minute 20, one of the two still frozen melts, so 1/3 is left. At minute 30, B leaves without a step: its fate is carried forward, not guessed.</p>
 <p>That staircase is what a survival tree puts in its leaves. A normal classification tree leaf returns one number, a default rate. A survival tree leaf returns a whole curve, built from everyone who landed in that leaf. A new loan walks down the tree to a leaf and gets handed a curve, and the 3-, 6- and 12-month default probabilities are all read off it.</p>
 </section>
@@ -501,18 +533,18 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="a-simulated-portfolio">A simulated portfolio</h2>
 <p>For the bigger pictures I simulate 6,000 loans. Each has a risk score <code>x</code> between 0 and 1 and a yes/no flag <code>z</code>. The true time to default is Weibull, with a risk that grows with both. Each loan also has an age at the snapshot, between 0 and 36 months: a loan is censored at its age if it hasn’t defaulted yet.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">20261211</span>)</span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>N <span class="ot">&lt;-</span> <span class="dv">6000</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>x <span class="ot">&lt;-</span> <span class="fu">runif</span>(N)</span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(N, <span class="dv">1</span>, <span class="fl">0.35</span>)</span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>eta <span class="ot">&lt;-</span> <span class="dv">2</span> <span class="sc">*</span> (x <span class="sc">-</span> <span class="fl">0.5</span>) <span class="sc">+</span> <span class="fl">0.7</span> <span class="sc">*</span> z                       <span class="co"># log relative risk</span></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>true_time <span class="ot">&lt;-</span> <span class="dv">40</span> <span class="sc">*</span> (<span class="sc">-</span><span class="fu">log</span>(<span class="fu">runif</span>(N)) <span class="sc">/</span> <span class="fu">exp</span>(eta))<span class="sc">^</span>(<span class="dv">1</span> <span class="sc">/</span> <span class="fl">1.3</span>)</span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>age <span class="ot">&lt;-</span> <span class="fu">runif</span>(N, <span class="dv">0</span>, <span class="dv">36</span>)                                <span class="co"># months since the loan was opened</span></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>sim <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(x, z, eta,</span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>                  <span class="at">time =</span> <span class="fu">pmin</span>(true_time, age),</span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>                  <span class="at">event =</span> <span class="fu">as.integer</span>(true_time <span class="sc">&lt;=</span> age),</span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>                  age)</span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">loans =</span> <span class="fu">nrow</span>(sim), <span class="at">defaults =</span> <span class="fu">sum</span>(sim<span class="sc">$</span>event))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">20261211</span>)</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>N <span class="ot">&lt;-</span> <span class="dv">6000</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>x <span class="ot">&lt;-</span> <span class="fu">runif</span>(N)</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(N, <span class="dv">1</span>, <span class="fl">0.35</span>)</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>eta <span class="ot">&lt;-</span> <span class="dv">2</span> <span class="sc">*</span> (x <span class="sc">-</span> <span class="fl">0.5</span>) <span class="sc">+</span> <span class="fl">0.7</span> <span class="sc">*</span> z                       <span class="co"># log relative risk</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>true_time <span class="ot">&lt;-</span> <span class="dv">40</span> <span class="sc">*</span> (<span class="sc">-</span><span class="fu">log</span>(<span class="fu">runif</span>(N)) <span class="sc">/</span> <span class="fu">exp</span>(eta))<span class="sc">^</span>(<span class="dv">1</span> <span class="sc">/</span> <span class="fl">1.3</span>)</span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>age <span class="ot">&lt;-</span> <span class="fu">runif</span>(N, <span class="dv">0</span>, <span class="dv">36</span>)                                <span class="co"># months since the loan was opened</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>sim <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(x, z, eta,</span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>                  <span class="at">time =</span> <span class="fu">pmin</span>(true_time, age),</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>                  <span class="at">event =</span> <span class="fu">as.integer</span>(true_time <span class="sc">&lt;=</span> age),</span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>                  age)</span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">loans =</span> <span class="fu">nrow</span>(sim), <span class="at">defaults =</span> <span class="fu">sum</span>(sim<span class="sc">$</span>event))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>   loans defaults 
     6000     2233 </code></pre>
@@ -525,10 +557,10 @@ window.Quarto = {
 <p>A classification tree splits to make each side purer. A survival tree splits to make the two sides <em>survive differently</em>. The classic yardstick is the log-rank statistic, used by random survival forests (<a href="https://arxiv.org/abs/0811.1645">Ishwaran et al., 2008</a>) and by scikit-survival’s <a href="https://scikit-survival.readthedocs.io/"><code>SurvivalTree</code></a>. At every default time, it compares how many defaults each side had with how many it should have had if both sides shared one curve. Large gaps between observed and expected, added up over time, give a large statistic.</p>
 <p><code>survdiff()</code> computes it. Here is the root split: try a grid of cuts on the score and keep the one with the largest <span class="math inline">\(\chi^2\)</span>.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>cuts <span class="ot">&lt;-</span> <span class="fu">quantile</span>(sim<span class="sc">$</span>x, <span class="fu">seq</span>(<span class="fl">0.05</span>, <span class="fl">0.95</span>, <span class="at">by =</span> <span class="fl">0.025</span>))</span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>chisq <span class="ot">&lt;-</span> <span class="fu">sapply</span>(cuts, <span class="cf">function</span>(cc) <span class="fu">survdiff</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="fu">I</span>(x <span class="sc">&gt;</span> cc), <span class="at">data =</span> sim)<span class="sc">$</span>chisq)</span>
-<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>best_cut <span class="ot">&lt;-</span> <span class="fu">unname</span>(cuts[<span class="fu">which.max</span>(chisq)])</span>
-<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">cut =</span> best_cut, <span class="at">chisq =</span> <span class="fu">max</span>(chisq))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>cuts <span class="ot">&lt;-</span> <span class="fu">quantile</span>(sim<span class="sc">$</span>x, <span class="fu">seq</span>(<span class="fl">0.05</span>, <span class="fl">0.95</span>, <span class="at">by =</span> <span class="fl">0.025</span>))</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>chisq <span class="ot">&lt;-</span> <span class="fu">sapply</span>(cuts, <span class="cf">function</span>(cc) <span class="fu">survdiff</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="fu">I</span>(x <span class="sc">&gt;</span> cc), <span class="at">data =</span> sim)<span class="sc">$</span>chisq)</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>best_cut <span class="ot">&lt;-</span> <span class="fu">unname</span>(cuts[<span class="fu">which.max</span>(chisq)])</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">cut =</span> best_cut, <span class="at">chisq =</span> <span class="fu">max</span>(chisq))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>        cut       chisq 
   0.5868946 415.4655267 </code></pre>
@@ -537,17 +569,17 @@ window.Quarto = {
 <div class="cell">
 <details class="code-fold">
 <summary>Plot the scan</summary>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="fu">data.frame</span>(<span class="at">cut =</span> cuts, <span class="at">chisq =</span> chisq), <span class="fu">aes</span>(cut, chisq)) <span class="sc">+</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">colour =</span> <span class="st">"#3b82c4"</span>) <span class="sc">+</span> <span class="fu">geom_point</span>(<span class="at">colour =</span> <span class="st">"#3b82c4"</span>) <span class="sc">+</span></span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_vline</span>(<span class="at">xintercept =</span> best_cut, <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"cut on the risk score"</span>, <span class="at">y =</span> <span class="st">"log-rank χ²"</span>,</span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">subtitle =</span> <span class="st">"Simulated data: 6,000 loans, one score"</span>) <span class="sc">+</span></span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(<span class="fu">data.frame</span>(<span class="at">cut =</span> cuts, <span class="at">chisq =</span> chisq), <span class="fu">aes</span>(cut, chisq)) <span class="sc">+</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">colour =</span> <span class="st">"#3b82c4"</span>) <span class="sc">+</span> <span class="fu">geom_point</span>(<span class="at">colour =</span> <span class="st">"#3b82c4"</span>) <span class="sc">+</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_vline</span>(<span class="at">xintercept =</span> best_cut, <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"cut on the risk score"</span>, <span class="at">y =</span> <span class="st">"log-rank χ²"</span>,</span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>       <span class="at">subtitle =</span> <span class="st">"Simulated data: 6,000 loans, one score"</span>) <span class="sc">+</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output-display">
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="768"></p>
+<p><img src="index_files/figure-html/unnamed-chunk-7-1.png" class="img-fluid figure-img" width="768"></p>
 <figcaption>Log-rank χ² for every candidate cut on the score, simulated portfolio. The best cut is the tree’s root split.</figcaption>
 </figure>
 </div>
@@ -561,33 +593,127 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="the-six-month-window">The six-month window</h2>
 <p>Now the classifier’s side. Its label is “defaulted within six months”, and that label needs six months of history. A loan opened last month doesn’t have one, so it’s dropped.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>old <span class="ot">&lt;-</span> sim<span class="sc">$</span>age <span class="sc">&gt;=</span> <span class="dv">6</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">dropped =</span> <span class="fu">sum</span>(<span class="sc">!</span>old), <span class="at">dropped_share =</span> <span class="fu">mean</span>(<span class="sc">!</span>old), <span class="at">already_defaulted =</span> <span class="fu">sum</span>(sim<span class="sc">$</span>event[<span class="sc">!</span>old]))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>old <span class="ot">&lt;-</span> sim<span class="sc">$</span>age <span class="sc">&gt;=</span> <span class="dv">6</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">dropped =</span> <span class="fu">sum</span>(<span class="sc">!</span>old), <span class="at">dropped_share =</span> <span class="fu">mean</span>(<span class="sc">!</span>old), <span class="at">already_defaulted =</span> <span class="fu">sum</span>(sim<span class="sc">$</span>event[<span class="sc">!</span>old]))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>          dropped     dropped_share already_defaulted 
       977.0000000         0.1628333        57.0000000 </code></pre>
 </div>
 </div>
-<p>In this simulated portfolio that’s 977 loans out of 6,000, the newest 16%. 57 of them have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those early defaults. The window also builds in a lag: every new loan waits six months before it can teach the model anything.</p>
-<p>The survival version keeps every loan. A two-month-old loan says: no default in months one and two, unknown after that. And because it returns a curve, three months, six or twelve come from the same model. The classifier needs one label, and one model, per horizon.</p>
-<p>Does it pay off? In the <a href="https://arxiv.org/abs/1908.03385">GBST paper</a> (Bai, Zheng and Shen), the survival model had a higher C-index than an otherwise similar XGBoost classifier on both datasets. On Lending Club the margin is small: 0.6867 against 0.6809, with intervals of 0.6735–0.6999 and 0.6665–0.6953 that overlap. On the private 360 Finance data it’s larger: 0.7997 against 0.7742.</p>
-<p>The costs are real too. The authors describe training on a large dataset as “very time-costly”, and build each tree on a random subsample. And even they trimmed data: on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the loans by age</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span>status <span class="ot">&lt;-</span> <span class="fu">ifelse</span>(old, <span class="st">"kept"</span>, <span class="fu">ifelse</span>(sim<span class="sc">$</span>event <span class="sc">==</span> <span class="dv">1</span>, <span class="st">"dropped, already defaulted"</span>, <span class="st">"dropped"</span>))</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>sim<span class="sc">$</span>jitter <span class="ot">&lt;-</span> <span class="fu">runif</span>(<span class="fu">nrow</span>(sim))</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(sim, <span class="fu">aes</span>(age, jitter, <span class="at">colour =</span> status)) <span class="sc">+</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">annotate</span>(<span class="st">"rect"</span>, <span class="at">xmin =</span> <span class="dv">0</span>, <span class="at">xmax =</span> <span class="dv">6</span>, <span class="at">ymin =</span> <span class="sc">-</span><span class="cn">Inf</span>, <span class="at">ymax =</span> <span class="cn">Inf</span>, <span class="at">fill =</span> <span class="st">"#d6336c"</span>, <span class="at">alpha =</span> <span class="fl">0.08</span>) <span class="sc">+</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">data =</span> sim[sim<span class="sc">$</span>status <span class="sc">!=</span> <span class="st">"dropped, already defaulted"</span>, ], <span class="at">size =</span> <span class="fl">0.5</span>, <span class="at">alpha =</span> <span class="fl">0.6</span>) <span class="sc">+</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">data =</span> sim[sim<span class="sc">$</span>status <span class="sc">==</span> <span class="st">"dropped, already defaulted"</span>, ], <span class="at">size =</span> <span class="dv">2</span>) <span class="sc">+</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_vline</span>(<span class="at">xintercept =</span> <span class="dv">6</span>, <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"#d6336c"</span>) <span class="sc">+</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_reverse</span>(<span class="at">breaks =</span> <span class="fu">c</span>(<span class="dv">36</span>, <span class="dv">24</span>, <span class="dv">12</span>, <span class="dv">6</span>, <span class="dv">0</span>)) <span class="sc">+</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_colour_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="at">kept =</span> <span class="st">"#3b82c4"</span>, <span class="at">dropped =</span> <span class="st">"grey70"</span>, <span class="st">"dropped, already defaulted"</span> <span class="ot">=</span> <span class="st">"#d6336c"</span>)) <span class="sc">+</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"loan age at the snapshot (months)"</span>, <span class="at">y =</span> <span class="cn">NULL</span>, <span class="at">colour =</span> <span class="cn">NULL</span>, <span class="at">subtitle =</span> <span class="st">"Simulated data"</span>) <span class="sc">+</span></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">axis.text.y =</span> <span class="fu">element_blank</span>(), <span class="at">panel.grid.major.y =</span> <span class="fu">element_blank</span>(), <span class="at">legend.position =</span> <span class="st">"top"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-9-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Every simulated loan by its age at the snapshot (height is random jitter). Loans younger than six months have no six-month label and are dropped, including the ones that already defaulted.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>Dropped:</strong> 977 of 6,000 loans, the newest 16%.</li>
+<li><strong>Lost early defaults:</strong> 57 of the dropped loans have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those defaults.</li>
+<li><strong>A built-in lag:</strong> every new loan waits six months before it can teach the model anything.</li>
+</ul>
+<p>The survival version keeps every loan:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>classifier</th>
+<th>survival model</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>a 2-month-old loan</td>
+<td>dropped</td>
+<td>“no default in months 1 and 2, unknown after”</td>
+</tr>
+<tr class="even">
+<td>output</td>
+<td>one probability</td>
+<td>a curve over time</td>
+</tr>
+<tr class="odd">
+<td>3-, 6- and 12-month risk</td>
+<td>one label and one model per horizon</td>
+<td>read off the same curve</td>
+</tr>
+</tbody>
+</table>
+<p>Does it pay off? The <a href="https://arxiv.org/abs/1908.03385">GBST paper</a> (Bai, Zheng and Shen) compares its survival model with an otherwise similar XGBoost classifier. C-index, with the paper’s intervals:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>dataset</th>
+<th>GBST (survival)</th>
+<th>XGBoost classifier</th>
+<th>difference</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Lending Club</td>
+<td>0.6867 (0.6735–0.6999)</td>
+<td>0.6809 (0.6665–0.6953)</td>
+<td>small, intervals overlap</td>
+</tr>
+<tr class="even">
+<td>360 Finance (private)</td>
+<td>0.7997</td>
+<td>0.7742</td>
+<td>larger</td>
+</tr>
+</tbody>
+</table>
+<p>The costs are real too, by the authors’ own account:</p>
+<ul>
+<li><strong>Training time:</strong> they describe training on a large dataset as “very time-costly”, and build each tree on a random subsample.</li>
+<li><strong>Data trimmed anyway:</strong> on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.</li>
+</ul>
 </section>
 <section id="rows-that-grow" class="level2">
 <h2 class="anchored" data-anchor-id="rows-that-grow">Rows that grow</h2>
 <p>There are two ways to hand survival data to a model. <strong>Compact</strong>: one row per loan, with a time and a flag, like the popsicles. Kaplan-Meier, log-rank trees and Cox models read this directly. <strong>Expanded</strong>: one row per loan for every month it was at risk, labelled 1 only in the month it defaults. That’s a person-period table, and any ordinary classifier can learn a monthly hazard from it. GBST trains on this kind of table.</p>
 <p>Three toy loans: A was watched for six months without defaulting, B defaulted in month three, C is two months old.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>loans <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">id =</span> <span class="fu">c</span>(<span class="st">"A"</span>, <span class="st">"B"</span>, <span class="st">"C"</span>), <span class="at">time =</span> <span class="fu">c</span>(<span class="dv">6</span>, <span class="dv">3</span>, <span class="dv">2</span>), <span class="at">event =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">0</span>))</span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>pp <span class="ot">&lt;-</span> <span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(<span class="fu">seq_len</span>(<span class="fu">nrow</span>(loans)), <span class="cf">function</span>(i) {</span>
-<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  m <span class="ot">&lt;-</span> <span class="fu">seq_len</span>(loans<span class="sc">$</span>time[i])</span>
-<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">id =</span> loans<span class="sc">$</span>id[i], <span class="at">month =</span> m, <span class="at">y =</span> <span class="fu">as.integer</span>(loans<span class="sc">$</span>event[i] <span class="sc">==</span> <span class="dv">1</span> <span class="sc">&amp;</span> m <span class="sc">==</span> loans<span class="sc">$</span>time[i]))</span>
-<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>}))</span>
-<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="fu">nrow</span>(pp)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>loans <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">id =</span> <span class="fu">c</span>(<span class="st">"A"</span>, <span class="st">"B"</span>, <span class="st">"C"</span>), <span class="at">time =</span> <span class="fu">c</span>(<span class="dv">6</span>, <span class="dv">3</span>, <span class="dv">2</span>), <span class="at">event =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">0</span>))</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>pp <span class="ot">&lt;-</span> <span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(<span class="fu">seq_len</span>(<span class="fu">nrow</span>(loans)), <span class="cf">function</span>(i) {</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>  m <span class="ot">&lt;-</span> <span class="fu">seq_len</span>(loans<span class="sc">$</span>time[i])</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">id =</span> loans<span class="sc">$</span>id[i], <span class="at">month =</span> m, <span class="at">y =</span> <span class="fu">as.integer</span>(loans<span class="sc">$</span>event[i] <span class="sc">==</span> <span class="dv">1</span> <span class="sc">&amp;</span> m <span class="sc">==</span> loans<span class="sc">$</span>time[i]))</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>}))</span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="fu">nrow</span>(pp)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>[1] 11</code></pre>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>pp[pp<span class="sc">$</span>id <span class="sc">!=</span> <span class="st">"A"</span>, ]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>pp[pp<span class="sc">$</span>id <span class="sc">!=</span> <span class="st">"A"</span>, ]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>   id month y
 7   B     1 0
@@ -597,13 +723,42 @@ window.Quarto = {
 11  C     2 0</code></pre>
 </div>
 </div>
+<div class="cell">
+<details class="code-fold">
+<summary>Draw the compact and expanded tables</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>ids <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"C"</span>, <span class="st">"B"</span>, <span class="st">"A"</span>)</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>compact <span class="ot">&lt;-</span> <span class="fu">rbind</span>(<span class="fu">data.frame</span>(<span class="at">id =</span> loans<span class="sc">$</span>id, <span class="at">col =</span> <span class="st">"time"</span>, <span class="at">val =</span> loans<span class="sc">$</span>time),</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>                 <span class="fu">data.frame</span>(<span class="at">id =</span> loans<span class="sc">$</span>id, <span class="at">col =</span> <span class="st">"event"</span>, <span class="at">val =</span> loans<span class="sc">$</span>event))</span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>p_compact <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(compact, <span class="fu">aes</span>(<span class="fu">factor</span>(col, <span class="at">levels =</span> <span class="fu">c</span>(<span class="st">"time"</span>, <span class="st">"event"</span>)), <span class="fu">factor</span>(id, <span class="at">levels =</span> ids))) <span class="sc">+</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="at">fill =</span> <span class="st">"grey93"</span>, <span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">linewidth =</span> <span class="fl">1.5</span>) <span class="sc">+</span></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> val), <span class="at">size =</span> <span class="dv">5</span>) <span class="sc">+</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="cn">NULL</span>, <span class="at">title =</span> <span class="st">"compact: 3 rows"</span>) <span class="sc">+</span></span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span> <span class="fu">theme</span>(<span class="at">panel.grid =</span> <span class="fu">element_blank</span>())</span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a>p_expanded <span class="ot">&lt;-</span> <span class="fu">ggplot</span>(pp, <span class="fu">aes</span>(month, <span class="fu">factor</span>(id, <span class="at">levels =</span> ids))) <span class="sc">+</span></span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_tile</span>(<span class="fu">aes</span>(<span class="at">fill =</span> <span class="fu">factor</span>(y)), <span class="at">colour =</span> <span class="st">"white"</span>, <span class="at">linewidth =</span> <span class="fl">1.5</span>) <span class="sc">+</span></span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="fu">aes</span>(<span class="at">label =</span> y), <span class="at">size =</span> <span class="dv">5</span>) <span class="sc">+</span></span>
+<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_fill_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"0"</span> <span class="ot">=</span> <span class="st">"#d7e7f5"</span>, <span class="st">"1"</span> <span class="ot">=</span> <span class="st">"#f4a6bf"</span>), <span class="at">guide =</span> <span class="st">"none"</span>) <span class="sc">+</span></span>
+<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">breaks =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>, <span class="at">labels =</span> <span class="fu">paste</span>(<span class="st">"month"</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>), <span class="at">expand =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">0</span>)) <span class="sc">+</span></span>
+<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="cn">NULL</span>, <span class="at">y =</span> <span class="cn">NULL</span>, <span class="at">title =</span> <span class="fu">paste</span>(<span class="st">"expanded:"</span>, <span class="fu">nrow</span>(pp), <span class="st">"rows"</span>)) <span class="sc">+</span></span>
+<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span> <span class="fu">theme</span>(<span class="at">panel.grid =</span> <span class="fu">element_blank</span>())</span>
+<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a>p_compact <span class="sc">+</span> p_expanded <span class="sc">+</span> <span class="fu">plot_layout</span>(<span class="at">widths =</span> <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">6</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-11-1.png" class="img-fluid figure-img" width="864"></p>
+<figcaption>Toy example. The same three loans, compact (one row each) and expanded (one row per month at risk, 1 only in the month of default).</figcaption>
+</figure>
+</div>
+</div>
+</div>
 <p>Three rows become 11. The price is rows, and the clock sets it. For the simulated portfolio:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>rows <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">loans    =</span> <span class="fu">nrow</span>(sim),</span>
-<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>          <span class="at">by_month =</span> <span class="fu">sum</span>(<span class="fu">ceiling</span>(sim<span class="sc">$</span>time)),</span>
-<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>          <span class="at">by_week  =</span> <span class="fu">sum</span>(<span class="fu">ceiling</span>(sim<span class="sc">$</span>time <span class="sc">*</span> <span class="dv">52</span> <span class="sc">/</span> <span class="dv">12</span>)),</span>
-<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>          <span class="at">by_day   =</span> <span class="fu">sum</span>(<span class="fu">ceiling</span>(sim<span class="sc">$</span>time <span class="sc">*</span> <span class="dv">365</span> <span class="sc">/</span> <span class="dv">12</span>)))</span>
-<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a><span class="fu">n_fmt</span>(rows)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>rows <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">loans    =</span> <span class="fu">nrow</span>(sim),</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>          <span class="at">by_month =</span> <span class="fu">sum</span>(<span class="fu">ceiling</span>(sim<span class="sc">$</span>time)),</span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>          <span class="at">by_week  =</span> <span class="fu">sum</span>(<span class="fu">ceiling</span>(sim<span class="sc">$</span>time <span class="sc">*</span> <span class="dv">52</span> <span class="sc">/</span> <span class="dv">12</span>)),</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>          <span class="at">by_day   =</span> <span class="fu">sum</span>(<span class="fu">ceiling</span>(sim<span class="sc">$</span>time <span class="sc">*</span> <span class="dv">365</span> <span class="sc">/</span> <span class="dv">12</span>)))</span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="fu">n_fmt</span>(rows)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>      loans    by_month     by_week      by_day 
 "    6,000" "   83,996" "  353,865" "2,465,941" </code></pre>
@@ -616,10 +771,10 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="two-losses-loan-by-loan">Two losses, loan by loan</h2>
 <p>The same three loans, graded the traditional way. Only A and B have a six-month label (C is too young). Say a toy classifier gives them 15% and 65%:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>p <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="fl">0.15</span>, <span class="at">B =</span> <span class="fl">0.65</span>)</span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="dv">0</span>, <span class="at">B =</span> <span class="dv">1</span>)</span>
-<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>ce <span class="ot">&lt;-</span> <span class="sc">-</span>(y <span class="sc">*</span> <span class="fu">log</span>(p) <span class="sc">+</span> (<span class="dv">1</span> <span class="sc">-</span> y) <span class="sc">*</span> <span class="fu">log</span>(<span class="dv">1</span> <span class="sc">-</span> p))</span>
-<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(ce, <span class="at">mean =</span> <span class="fu">mean</span>(ce)), <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>p <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="fl">0.15</span>, <span class="at">B =</span> <span class="fl">0.65</span>)</span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="dv">0</span>, <span class="at">B =</span> <span class="dv">1</span>)</span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>ce <span class="ot">&lt;-</span> <span class="sc">-</span>(y <span class="sc">*</span> <span class="fu">log</span>(p) <span class="sc">+</span> (<span class="dv">1</span> <span class="sc">-</span> y) <span class="sc">*</span> <span class="fu">log</span>(<span class="dv">1</span> <span class="sc">-</span> p))</span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(ce, <span class="at">mean =</span> <span class="fu">mean</span>(ce)), <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>    A     B  mean 
 0.163 0.431 0.297 </code></pre>
@@ -627,15 +782,39 @@ window.Quarto = {
 </div>
 <p>Each loan gets its cross-entropy, and the two are averaged. Loan C never enters.</p>
 <p>The Cox partial likelihood works differently. It only fires at default times, and the only default here is B, in month three. At that instant the <strong>risk set</strong> is everyone still being watched: A and B. C left at month two, so it isn’t there. The loss asks how much of the odds the model spread over the risk set went to the loan that defaulted:</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Draw the risk set</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>rs <span class="ot">&lt;-</span> <span class="fu">transform</span>(loans, <span class="at">status =</span> <span class="fu">c</span>(<span class="st">"in the risk set"</span>, <span class="st">"in the risk set, defaults"</span>, <span class="st">"left before month 3"</span>))</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(rs, <span class="fu">aes</span>(<span class="at">y =</span> <span class="fu">factor</span>(id, <span class="at">levels =</span> ids))) <span class="sc">+</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_segment</span>(<span class="fu">aes</span>(<span class="at">x =</span> <span class="dv">0</span>, <span class="at">xend =</span> time, <span class="at">colour =</span> status), <span class="at">linewidth =</span> <span class="fl">2.5</span>) <span class="sc">+</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">data =</span> rs[rs<span class="sc">$</span>event <span class="sc">==</span> <span class="dv">1</span>, ], <span class="fu">aes</span>(<span class="at">x =</span> time), <span class="at">shape =</span> <span class="dv">15</span>, <span class="at">size =</span> <span class="dv">5</span>, <span class="at">colour =</span> <span class="st">"#d6336c"</span>) <span class="sc">+</span></span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_text</span>(<span class="at">data =</span> rs[rs<span class="sc">$</span>event <span class="sc">==</span> <span class="dv">0</span>, ], <span class="fu">aes</span>(<span class="at">x =</span> time <span class="sc">+</span> <span class="fl">0.2</span>, <span class="at">label =</span> <span class="st">"?"</span>), <span class="at">size =</span> <span class="dv">5</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_vline</span>(<span class="at">xintercept =</span> <span class="dv">3</span>, <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"#d08a00"</span>) <span class="sc">+</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_colour_manual</span>(<span class="at">values =</span> <span class="fu">c</span>(<span class="st">"in the risk set"</span> <span class="ot">=</span> <span class="st">"#3b82c4"</span>, <span class="st">"in the risk set, defaults"</span> <span class="ot">=</span> <span class="st">"#d6336c"</span>,</span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a>                                 <span class="st">"left before month 3"</span> <span class="ot">=</span> <span class="st">"grey75"</span>)) <span class="sc">+</span></span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">breaks =</span> <span class="dv">0</span><span class="sc">:</span><span class="dv">6</span>) <span class="sc">+</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"month"</span>, <span class="at">y =</span> <span class="cn">NULL</span>, <span class="at">colour =</span> <span class="cn">NULL</span>) <span class="sc">+</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>() <span class="sc">+</span> <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"top"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="index_files/figure-html/unnamed-chunk-14-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Toy example. At B’s default in month 3, the risk set is A and B. C was censored at month 2, so it never shares a risk set with a default.</figcaption>
+</figure>
+</div>
+</div>
+</div>
 <p><span class="math display">\[
 \ell = -\log \frac{e^{r_B}}{e^{r_A} + e^{r_B}}
 \]</span></p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>cox_loss <span class="ot">&lt;-</span> <span class="cf">function</span>(r) {                  <span class="co"># r = risk scores for A, B, C; one event: B at month 3</span></span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>  at_risk <span class="ot">&lt;-</span> loans<span class="sc">$</span>time <span class="sc">&gt;=</span> <span class="dv">3</span></span>
-<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>  <span class="sc">-</span>(r[<span class="dv">2</span>] <span class="sc">-</span> <span class="fu">log</span>(<span class="fu">sum</span>(<span class="fu">exp</span>(r[at_risk]))))</span>
-<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a><span class="fu">cox_loss</span>(<span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">0</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>cox_loss <span class="ot">&lt;-</span> <span class="cf">function</span>(r) {                  <span class="co"># r = risk scores for A, B, C; one event: B at month 3</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>  at_risk <span class="ot">&lt;-</span> loans<span class="sc">$</span>time <span class="sc">&gt;=</span> <span class="dv">3</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>  <span class="sc">-</span>(r[<span class="dv">2</span>] <span class="sc">-</span> <span class="fu">log</span>(<span class="fu">sum</span>(<span class="fu">exp</span>(r[at_risk]))))</span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a><span class="fu">cox_loss</span>(<span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">0</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>[1] 0.6931472</code></pre>
 </div>
@@ -647,17 +826,17 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="adding-a-second-tree">Adding a second tree</h2>
 <p>Boosting doesn’t average trees. It adds their raw scores and squashes the sum once at the end: a sigmoid for a monthly hazard, an exponential for a Cox risk. Here are two rounds on the 11-row table, with the XGBoost leaf weight <span class="math inline">\(w = -\sum g / \sum h\)</span>.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>bce <span class="ot">&lt;-</span> <span class="cf">function</span>(h, y) <span class="sc">-</span>(y <span class="sc">*</span> <span class="fu">log</span>(h) <span class="sc">+</span> (<span class="dv">1</span> <span class="sc">-</span> y) <span class="sc">*</span> <span class="fu">log</span>(<span class="dv">1</span> <span class="sc">-</span> h))</span>
-<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>h1 <span class="ot">&lt;-</span> <span class="fu">mean</span>(pp<span class="sc">$</span>y)                            <span class="co"># tree 1: one leaf, hazard 1/11 everywhere</span></span>
-<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>f1 <span class="ot">&lt;-</span> <span class="fu">qlogis</span>(h1)</span>
-<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>g <span class="ot">&lt;-</span> h1 <span class="sc">-</span> pp<span class="sc">$</span>y                              <span class="co"># gradient and hessian of the log loss</span></span>
-<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>hs <span class="ot">&lt;-</span> h1 <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">-</span> h1)</span>
-<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>in_B <span class="ot">&lt;-</span> pp<span class="sc">$</span>id <span class="sc">==</span> <span class="st">"B"</span>                         <span class="co"># tree 2 splits {A, C} from {B}</span></span>
-<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>w <span class="ot">&lt;-</span> <span class="fu">tapply</span>(<span class="sc">-</span>g, in_B, sum) <span class="sc">/</span> <span class="fu">tapply</span>(<span class="fu">rep</span>(hs, <span class="fu">nrow</span>(pp)), in_B, sum)</span>
-<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a>h2 <span class="ot">&lt;-</span> <span class="fu">plogis</span>(f1 <span class="sc">+</span> <span class="fu">ifelse</span>(in_B, w[<span class="st">"TRUE"</span>], w[<span class="st">"FALSE"</span>]))</span>
-<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(<span class="at">loss_tree1 =</span> <span class="fu">sum</span>(<span class="fu">bce</span>(h1, pp<span class="sc">$</span>y)), <span class="at">w_AC =</span> <span class="fu">unname</span>(w[<span class="st">"FALSE"</span>]), <span class="at">w_B =</span> <span class="fu">unname</span>(w[<span class="st">"TRUE"</span>]),</span>
-<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>        <span class="at">hazard_AC =</span> <span class="fu">plogis</span>(f1 <span class="sc">+</span> w[[<span class="st">"FALSE"</span>]]), <span class="at">hazard_B =</span> <span class="fu">plogis</span>(f1 <span class="sc">+</span> w[[<span class="st">"TRUE"</span>]]),</span>
-<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>        <span class="at">loss_tree2 =</span> <span class="fu">sum</span>(<span class="fu">bce</span>(h2, pp<span class="sc">$</span>y))), <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>bce <span class="ot">&lt;-</span> <span class="cf">function</span>(h, y) <span class="sc">-</span>(y <span class="sc">*</span> <span class="fu">log</span>(h) <span class="sc">+</span> (<span class="dv">1</span> <span class="sc">-</span> y) <span class="sc">*</span> <span class="fu">log</span>(<span class="dv">1</span> <span class="sc">-</span> h))</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>h1 <span class="ot">&lt;-</span> <span class="fu">mean</span>(pp<span class="sc">$</span>y)                            <span class="co"># tree 1: one leaf, hazard 1/11 everywhere</span></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>f1 <span class="ot">&lt;-</span> <span class="fu">qlogis</span>(h1)</span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>g <span class="ot">&lt;-</span> h1 <span class="sc">-</span> pp<span class="sc">$</span>y                              <span class="co"># gradient and hessian of the log loss</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>hs <span class="ot">&lt;-</span> h1 <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">-</span> h1)</span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>in_B <span class="ot">&lt;-</span> pp<span class="sc">$</span>id <span class="sc">==</span> <span class="st">"B"</span>                         <span class="co"># tree 2 splits {A, C} from {B}</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>w <span class="ot">&lt;-</span> <span class="fu">tapply</span>(<span class="sc">-</span>g, in_B, sum) <span class="sc">/</span> <span class="fu">tapply</span>(<span class="fu">rep</span>(hs, <span class="fu">nrow</span>(pp)), in_B, sum)</span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>h2 <span class="ot">&lt;-</span> <span class="fu">plogis</span>(f1 <span class="sc">+</span> <span class="fu">ifelse</span>(in_B, w[<span class="st">"TRUE"</span>], w[<span class="st">"FALSE"</span>]))</span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(<span class="at">loss_tree1 =</span> <span class="fu">sum</span>(<span class="fu">bce</span>(h1, pp<span class="sc">$</span>y)), <span class="at">w_AC =</span> <span class="fu">unname</span>(w[<span class="st">"FALSE"</span>]), <span class="at">w_B =</span> <span class="fu">unname</span>(w[<span class="st">"TRUE"</span>]),</span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a>        <span class="at">hazard_AC =</span> <span class="fu">plogis</span>(f1 <span class="sc">+</span> w[[<span class="st">"FALSE"</span>]]), <span class="at">hazard_B =</span> <span class="fu">plogis</span>(f1 <span class="sc">+</span> w[[<span class="st">"TRUE"</span>]]),</span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>        <span class="at">loss_tree2 =</span> <span class="fu">sum</span>(<span class="fu">bce</span>(h2, pp<span class="sc">$</span>y))), <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>loss_tree1       w_AC        w_B  hazard_AC   hazard_B loss_tree2 
      3.351     -1.100      2.933      0.032      0.653      2.804 </code></pre>
@@ -666,8 +845,8 @@ window.Quarto = {
 <p>The loss falls from 3.35 to 2.80. A and C’s monthly hazard drops to 3.2%, and B’s jumps to 65.3%. But look at B’s paying months: their loss went from 0.10 to 1.06. The tree can’t tell month one from month three, so B gets the same hazard every month. Give the trees a month feature, or a value per month in each leaf, as GBST does, and that goes away.</p>
 <p>The Cox version, with the same split, couples the loans through the gradient. At scores of zero, A’s gradient is +0.5 (blamed for its share of the odds), B’s is −0.5 (pulled up), and C’s is 0. With hessians of 0.25, the leaf weights come out at −2 and +2:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a>r2 <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="sc">-</span><span class="dv">2</span>, <span class="at">B =</span> <span class="dv">2</span>, <span class="at">C =</span> <span class="sc">-</span><span class="dv">2</span>)</span>
-<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cox_loss</span>(r2)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>r2 <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="at">A =</span> <span class="sc">-</span><span class="dv">2</span>, <span class="at">B =</span> <span class="dv">2</span>, <span class="at">C =</span> <span class="sc">-</span><span class="dv">2</span>)</span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cox_loss</span>(r2)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>         B 
 0.01814993 </code></pre>
@@ -682,10 +861,10 @@ window.Quarto = {
 \hat H_0(3) = \frac{1}{e^{r_A} + e^{r_B}} = \frac{1}{e^{-2} + e^{2}}
 \]</span></p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">coxph</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="fu">offset</span>(r2), <span class="at">data =</span> <span class="fu">cbind</span>(loans, <span class="at">r2 =</span> r2))</span>
-<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a>H0 <span class="ot">&lt;-</span> <span class="fu">summary</span>(<span class="fu">survfit</span>(fit, <span class="at">newdata =</span> <span class="fu">data.frame</span>(<span class="at">r2 =</span> <span class="dv">0</span>)), <span class="at">times =</span> <span class="dv">3</span>)<span class="sc">$</span>cumhaz</span>
-<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>P6 <span class="ot">&lt;-</span> <span class="dv">1</span> <span class="sc">-</span> <span class="fu">exp</span>(<span class="sc">-</span>H0 <span class="sc">*</span> <span class="fu">exp</span>(<span class="fu">c</span>(<span class="at">A =</span> <span class="sc">-</span><span class="dv">2</span>, <span class="at">B =</span> <span class="dv">2</span>)))</span>
-<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(<span class="at">H0 =</span> H0, P6), <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>fit <span class="ot">&lt;-</span> <span class="fu">coxph</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="fu">offset</span>(r2), <span class="at">data =</span> <span class="fu">cbind</span>(loans, <span class="at">r2 =</span> r2))</span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>H0 <span class="ot">&lt;-</span> <span class="fu">summary</span>(<span class="fu">survfit</span>(fit, <span class="at">newdata =</span> <span class="fu">data.frame</span>(<span class="at">r2 =</span> <span class="dv">0</span>)), <span class="at">times =</span> <span class="dv">3</span>)<span class="sc">$</span>cumhaz</span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>P6 <span class="ot">&lt;-</span> <span class="dv">1</span> <span class="sc">-</span> <span class="fu">exp</span>(<span class="sc">-</span>H0 <span class="sc">*</span> <span class="fu">exp</span>(<span class="fu">c</span>(<span class="at">A =</span> <span class="sc">-</span><span class="dv">2</span>, <span class="at">B =</span> <span class="dv">2</span>)))</span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(<span class="at">H0 =</span> H0, P6), <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>   H0     A     B 
 0.133 0.018 0.625 </code></pre>
@@ -694,10 +873,10 @@ window.Quarto = {
 <p>Loan A’s chance of defaulting by month six is 1.8%, and B’s is 62.5%. Ask for three months, six or twelve: after month three the answers never change. One default bought one step, and the curve stays flat forever.</p>
 <p>More defaults buy more steps. Six loans, with three defaults in three different months:</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>L6 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">id =</span> <span class="fu">paste0</span>(<span class="st">"L"</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>), <span class="at">time =</span> <span class="fu">c</span>(<span class="dv">6</span>, <span class="dv">2</span>, <span class="dv">1</span>, <span class="dv">4</span>, <span class="dv">6</span>, <span class="dv">3</span>), <span class="at">event =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">1</span>, <span class="dv">0</span>))</span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>s6 <span class="ot">&lt;-</span> <span class="fu">summary</span>(<span class="fu">survfit</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="dv">1</span>, <span class="at">data =</span> L6, <span class="at">ctype =</span> <span class="dv">1</span>), <span class="at">times =</span> <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">4</span>, <span class="dv">6</span>))</span>
-<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">data.frame</span>(<span class="at">month =</span> s6<span class="sc">$</span>time, <span class="at">at_risk =</span> s6<span class="sc">$</span>n.risk, <span class="at">kaplan_meier =</span> s6<span class="sc">$</span>surv,</span>
-<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a>                 <span class="at">nelson_aalen =</span> <span class="fu">exp</span>(<span class="sc">-</span>s6<span class="sc">$</span>cumhaz)), <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb33"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>L6 <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">id =</span> <span class="fu">paste0</span>(<span class="st">"L"</span>, <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>), <span class="at">time =</span> <span class="fu">c</span>(<span class="dv">6</span>, <span class="dv">2</span>, <span class="dv">1</span>, <span class="dv">4</span>, <span class="dv">6</span>, <span class="dv">3</span>), <span class="at">event =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">1</span>, <span class="dv">0</span>))</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>s6 <span class="ot">&lt;-</span> <span class="fu">summary</span>(<span class="fu">survfit</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="dv">1</span>, <span class="at">data =</span> L6, <span class="at">ctype =</span> <span class="dv">1</span>), <span class="at">times =</span> <span class="fu">c</span>(<span class="dv">2</span>, <span class="dv">4</span>, <span class="dv">6</span>))</span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">data.frame</span>(<span class="at">month =</span> s6<span class="sc">$</span>time, <span class="at">at_risk =</span> s6<span class="sc">$</span>n.risk, <span class="at">kaplan_meier =</span> s6<span class="sc">$</span>surv,</span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>                 <span class="at">nelson_aalen =</span> <span class="fu">exp</span>(<span class="sc">-</span>s6<span class="sc">$</span>cumhaz)), <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>  month at_risk kaplan_meier nelson_aalen
 1     2       5         0.80         0.82
@@ -710,25 +889,25 @@ window.Quarto = {
 <div class="cell">
 <details class="code-fold">
 <summary>Kaplan-Meier on growing samples</summary>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> <span class="fu">seq</span>(<span class="dv">0</span>, <span class="dv">36</span>, <span class="at">by =</span> <span class="fl">0.1</span>)</span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>km_n <span class="ot">&lt;-</span> <span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(<span class="fu">c</span>(<span class="dv">6</span>, <span class="dv">60</span>, <span class="dv">600</span>, <span class="dv">6000</span>), <span class="cf">function</span>(n) {</span>
-<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>  s <span class="ot">&lt;-</span> <span class="fu">summary</span>(<span class="fu">survfit</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="dv">1</span>, <span class="at">data =</span> sim[<span class="dv">1</span><span class="sc">:</span>n, ]), <span class="at">times =</span> grid, <span class="at">extend =</span> <span class="cn">TRUE</span>)</span>
-<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">n =</span> <span class="fu">paste</span>(<span class="fu">n_fmt</span>(n), <span class="st">"loans"</span>), <span class="at">t =</span> s<span class="sc">$</span>time, <span class="at">surv =</span> s<span class="sc">$</span>surv)</span>
-<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>}))</span>
-<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>km_n<span class="sc">$</span>n <span class="ot">&lt;-</span> <span class="fu">factor</span>(km_n<span class="sc">$</span>n, <span class="at">levels =</span> <span class="fu">unique</span>(km_n<span class="sc">$</span>n))</span>
-<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>truth <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">t =</span> grid, <span class="at">surv =</span> <span class="fu">sapply</span>(grid, <span class="cf">function</span>(t) <span class="fu">mean</span>(<span class="fu">exp</span>(<span class="sc">-</span>(t <span class="sc">/</span> <span class="dv">40</span>)<span class="sc">^</span><span class="fl">1.3</span> <span class="sc">*</span> <span class="fu">exp</span>(sim<span class="sc">$</span>eta)))))</span>
-<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(km_n, <span class="fu">aes</span>(t, surv)) <span class="sc">+</span></span>
-<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">data =</span> truth, <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"grey40"</span>) <span class="sc">+</span></span>
-<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_step</span>(<span class="at">colour =</span> <span class="st">"#2f9e6a"</span>) <span class="sc">+</span></span>
-<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>n, <span class="at">nrow =</span> <span class="dv">1</span>) <span class="sc">+</span></span>
-<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">breaks =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">12</span>, <span class="dv">24</span>, <span class="dv">36</span>)) <span class="sc">+</span></span>
-<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"month"</span>, <span class="at">y =</span> <span class="st">"still paying"</span>, <span class="at">subtitle =</span> <span class="st">"Simulated data"</span>) <span class="sc">+</span></span>
-<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb35"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a>grid <span class="ot">&lt;-</span> <span class="fu">seq</span>(<span class="dv">0</span>, <span class="dv">36</span>, <span class="at">by =</span> <span class="fl">0.1</span>)</span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a>km_n <span class="ot">&lt;-</span> <span class="fu">do.call</span>(rbind, <span class="fu">lapply</span>(<span class="fu">c</span>(<span class="dv">6</span>, <span class="dv">60</span>, <span class="dv">600</span>, <span class="dv">6000</span>), <span class="cf">function</span>(n) {</span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>  s <span class="ot">&lt;-</span> <span class="fu">summary</span>(<span class="fu">survfit</span>(<span class="fu">Surv</span>(time, event) <span class="sc">~</span> <span class="dv">1</span>, <span class="at">data =</span> sim[<span class="dv">1</span><span class="sc">:</span>n, ]), <span class="at">times =</span> grid, <span class="at">extend =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">data.frame</span>(<span class="at">n =</span> <span class="fu">paste</span>(<span class="fu">n_fmt</span>(n), <span class="st">"loans"</span>), <span class="at">t =</span> s<span class="sc">$</span>time, <span class="at">surv =</span> s<span class="sc">$</span>surv)</span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a>}))</span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>km_n<span class="sc">$</span>n <span class="ot">&lt;-</span> <span class="fu">factor</span>(km_n<span class="sc">$</span>n, <span class="at">levels =</span> <span class="fu">unique</span>(km_n<span class="sc">$</span>n))</span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a>truth <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">t =</span> grid, <span class="at">surv =</span> <span class="fu">sapply</span>(grid, <span class="cf">function</span>(t) <span class="fu">mean</span>(<span class="fu">exp</span>(<span class="sc">-</span>(t <span class="sc">/</span> <span class="dv">40</span>)<span class="sc">^</span><span class="fl">1.3</span> <span class="sc">*</span> <span class="fu">exp</span>(sim<span class="sc">$</span>eta)))))</span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(km_n, <span class="fu">aes</span>(t, surv)) <span class="sc">+</span></span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_line</span>(<span class="at">data =</span> truth, <span class="at">linetype =</span> <span class="st">"dashed"</span>, <span class="at">colour =</span> <span class="st">"grey40"</span>) <span class="sc">+</span></span>
+<span id="cb35-10"><a href="#cb35-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_step</span>(<span class="at">colour =</span> <span class="st">"#2f9e6a"</span>) <span class="sc">+</span></span>
+<span id="cb35-11"><a href="#cb35-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>n, <span class="at">nrow =</span> <span class="dv">1</span>) <span class="sc">+</span></span>
+<span id="cb35-12"><a href="#cb35-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_x_continuous</span>(<span class="at">breaks =</span> <span class="fu">c</span>(<span class="dv">0</span>, <span class="dv">12</span>, <span class="dv">24</span>, <span class="dv">36</span>)) <span class="sc">+</span></span>
+<span id="cb35-13"><a href="#cb35-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(<span class="at">x =</span> <span class="st">"month"</span>, <span class="at">y =</span> <span class="st">"still paying"</span>, <span class="at">subtitle =</span> <span class="st">"Simulated data"</span>) <span class="sc">+</span></span>
+<span id="cb35-14"><a href="#cb35-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output-display">
 <div class="quarto-figure quarto-figure-center">
 <figure class="figure">
-<p><img src="index_files/figure-html/unnamed-chunk-16-1.png" class="img-fluid figure-img" width="768"></p>
+<p><img src="index_files/figure-html/unnamed-chunk-20-1.png" class="img-fluid figure-img" width="768"></p>
 <figcaption>Kaplan-Meier on the first n loans of the simulated portfolio (solid) against its true survival curve (dashed). More defaults buy more, smaller steps.</figcaption>
 </figure>
 </div>

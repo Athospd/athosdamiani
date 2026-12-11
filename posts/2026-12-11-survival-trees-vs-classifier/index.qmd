@@ -23,6 +23,7 @@ The examples are deliberately small: three popsicles, three loans, six loans. Wh
 #| code-summary: "Packages and helpers"
 library(survival)
 library(ggplot2)
+library(patchwork)
 n_fmt <- function(x) format(x, big.mark = ",")
 f2 <- function(x) sprintf("%.2f", x)
 pct <- function(x, d = 1) paste0(format(round(100 * x, d), nsmall = d), "%")
@@ -44,6 +45,32 @@ The Kaplan-Meier estimator turns those rows into a staircase:
 ```{r}
 km_pop <- survfit(Surv(time, event) ~ 1, data = pop)
 summary(km_pop)
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Draw the popsicles and their staircase"
+#| fig-width: 9
+#| fig-height: 3.4
+#| fig-cap: "Toy example. Left: what we saw, with B's unknown ending as a dashed line. Right: the Kaplan-Meier staircase built from those three rows; the + marks where B leaves without a step."
+seen <- ggplot(pop, aes(y = factor(id, levels = c("C", "B", "A")))) +
+  geom_segment(aes(x = 0, xend = time), linewidth = 2.5, colour = "grey65") +
+  geom_point(data = pop[pop$event == 1, ], aes(x = time), shape = 15, size = 5, colour = "#d6336c") +
+  geom_segment(data = pop[pop$event == 0, ], aes(x = time, xend = 40), linetype = "dashed", colour = "#d08a00") +
+  geom_text(data = pop[pop$event == 0, ], aes(x = 41.5, label = "?"), size = 6, colour = "#d08a00") +
+  scale_x_continuous(limits = c(0, 42), breaks = seq(0, 40, 10)) +
+  labs(x = "minutes", y = NULL, title = "what we saw", subtitle = "pink: melted   dashed: stopped watching") +
+  theme_minimal()
+stairs <- ggplot(data.frame(t = c(0, km_pop$time), s = c(1, km_pop$surv)), aes(t, s)) +
+  geom_step(linewidth = 1.3, colour = "#2f9e6a") +
+  annotate("point", x = 30, y = 1 / 3, shape = 3, size = 4, stroke = 1.2, colour = "#d08a00") +
+  annotate("text", x = c(10, 20), y = c(2 / 3, 1 / 3), label = c("1 of 3 melts", "1 of 2 melts"),
+           hjust = -0.08, vjust = -0.6, colour = "#d6336c") +
+  scale_x_continuous(limits = c(0, 32), breaks = seq(0, 30, 10)) +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 1 / 3, 2 / 3, 1), labels = c("0", "1/3", "2/3", "1")) +
+  labs(x = "minutes", y = "share still frozen", title = "Kaplan-Meier") +
+  theme_minimal()
+seen + stairs
 ```
 
 At minute 10, one of three melts, so 2/3 are left. At minute 20, one of the two still frozen melts, so 1/3 is left. At minute 30, B leaves without a step: its fate is carried forward, not guessed.
@@ -113,13 +140,49 @@ old <- sim$age >= 6
 c(dropped = sum(!old), dropped_share = mean(!old), already_defaulted = sum(sim$event[!old]))
 ```
 
-In this simulated portfolio that's `r n_fmt(sum(!old))` loans out of 6,000, the newest `r pct(mean(!old), 0)`. `r sum(sim$event[!old])` of them have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those early defaults. The window also builds in a lag: every new loan waits six months before it can teach the model anything.
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the loans by age"
+#| fig-width: 8
+#| fig-height: 3.4
+#| fig-cap: "Every simulated loan by its age at the snapshot (height is random jitter). Loans younger than six months have no six-month label and are dropped, including the ones that already defaulted."
+sim$status <- ifelse(old, "kept", ifelse(sim$event == 1, "dropped, already defaulted", "dropped"))
+sim$jitter <- runif(nrow(sim))
+ggplot(sim, aes(age, jitter, colour = status)) +
+  annotate("rect", xmin = 0, xmax = 6, ymin = -Inf, ymax = Inf, fill = "#d6336c", alpha = 0.08) +
+  geom_point(data = sim[sim$status != "dropped, already defaulted", ], size = 0.5, alpha = 0.6) +
+  geom_point(data = sim[sim$status == "dropped, already defaulted", ], size = 2) +
+  geom_vline(xintercept = 6, linetype = "dashed", colour = "#d6336c") +
+  scale_x_reverse(breaks = c(36, 24, 12, 6, 0)) +
+  scale_colour_manual(values = c(kept = "#3b82c4", dropped = "grey70", "dropped, already defaulted" = "#d6336c")) +
+  labs(x = "loan age at the snapshot (months)", y = NULL, colour = NULL, subtitle = "Simulated data") +
+  theme_minimal() +
+  theme(axis.text.y = element_blank(), panel.grid.major.y = element_blank(), legend.position = "top")
+```
 
-The survival version keeps every loan. A two-month-old loan says: no default in months one and two, unknown after that. And because it returns a curve, three months, six or twelve come from the same model. The classifier needs one label, and one model, per horizon.
+- **Dropped:** `r n_fmt(sum(!old))` of 6,000 loans, the newest `r pct(mean(!old), 0)`.
+- **Lost early defaults:** `r sum(sim$event[!old])` of the dropped loans have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those defaults.
+- **A built-in lag:** every new loan waits six months before it can teach the model anything.
 
-Does it pay off? In the [GBST paper](https://arxiv.org/abs/1908.03385) (Bai, Zheng and Shen), the survival model had a higher C-index than an otherwise similar XGBoost classifier on both datasets. On Lending Club the margin is small: 0.6867 against 0.6809, with intervals of 0.6735–0.6999 and 0.6665–0.6953 that overlap. On the private 360 Finance data it's larger: 0.7997 against 0.7742.
+The survival version keeps every loan:
 
-The costs are real too. The authors describe training on a large dataset as "very time-costly", and build each tree on a random subsample. And even they trimmed data: on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.
+|  | classifier | survival model |
+|---|---|---|
+| a 2-month-old loan | dropped | "no default in months 1 and 2, unknown after" |
+| output | one probability | a curve over time |
+| 3-, 6- and 12-month risk | one label and one model per horizon | read off the same curve |
+
+Does it pay off? The [GBST paper](https://arxiv.org/abs/1908.03385) (Bai, Zheng and Shen) compares its survival model with an otherwise similar XGBoost classifier. C-index, with the paper's intervals:
+
+| dataset | GBST (survival) | XGBoost classifier | difference |
+|---|---|---|---|
+| Lending Club | 0.6867 (0.6735–0.6999) | 0.6809 (0.6665–0.6953) | small, intervals overlap |
+| 360 Finance (private) | 0.7997 | 0.7742 | larger |
+
+The costs are real too, by the authors' own account:
+
+- **Training time:** they describe training on a large dataset as "very time-costly", and build each tree on a random subsample.
+- **Data trimmed anyway:** on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.
 
 ## Rows that grow
 
@@ -135,6 +198,30 @@ pp <- do.call(rbind, lapply(seq_len(nrow(loans)), function(i) {
 }))
 nrow(pp)
 pp[pp$id != "A", ]
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Draw the compact and expanded tables"
+#| fig-width: 9
+#| fig-height: 2.8
+#| fig-cap: "Toy example. The same three loans, compact (one row each) and expanded (one row per month at risk, 1 only in the month of default)."
+ids <- c("C", "B", "A")
+compact <- rbind(data.frame(id = loans$id, col = "time", val = loans$time),
+                 data.frame(id = loans$id, col = "event", val = loans$event))
+p_compact <- ggplot(compact, aes(factor(col, levels = c("time", "event")), factor(id, levels = ids))) +
+  geom_tile(fill = "grey93", colour = "white", linewidth = 1.5) +
+  geom_text(aes(label = val), size = 5) +
+  labs(x = NULL, y = NULL, title = "compact: 3 rows") +
+  theme_minimal() + theme(panel.grid = element_blank())
+p_expanded <- ggplot(pp, aes(month, factor(id, levels = ids))) +
+  geom_tile(aes(fill = factor(y)), colour = "white", linewidth = 1.5) +
+  geom_text(aes(label = y), size = 5) +
+  scale_fill_manual(values = c("0" = "#d7e7f5", "1" = "#f4a6bf"), guide = "none") +
+  scale_x_continuous(breaks = 1:6, labels = paste("month", 1:6), expand = c(0, 0)) +
+  labs(x = NULL, y = NULL, title = paste("expanded:", nrow(pp), "rows")) +
+  theme_minimal() + theme(panel.grid = element_blank())
+p_compact + p_expanded + plot_layout(widths = c(2, 6))
 ```
 
 Three rows become `r nrow(pp)`. The price is rows, and the clock sets it. For the simulated portfolio:
@@ -165,6 +252,25 @@ round(c(ce, mean = mean(ce)), 3)
 Each loan gets its cross-entropy, and the two are averaged. Loan C never enters.
 
 The Cox partial likelihood works differently. It only fires at default times, and the only default here is B, in month three. At that instant the **risk set** is everyone still being watched: A and B. C left at month two, so it isn't there. The loss asks how much of the odds the model spread over the risk set went to the loan that defaulted:
+
+```{r}
+#| code-fold: true
+#| code-summary: "Draw the risk set"
+#| fig-width: 8
+#| fig-height: 2.8
+#| fig-cap: "Toy example. At B's default in month 3, the risk set is A and B. C was censored at month 2, so it never shares a risk set with a default."
+rs <- transform(loans, status = c("in the risk set", "in the risk set, defaults", "left before month 3"))
+ggplot(rs, aes(y = factor(id, levels = ids))) +
+  geom_segment(aes(x = 0, xend = time, colour = status), linewidth = 2.5) +
+  geom_point(data = rs[rs$event == 1, ], aes(x = time), shape = 15, size = 5, colour = "#d6336c") +
+  geom_text(data = rs[rs$event == 0, ], aes(x = time + 0.2, label = "?"), size = 5, colour = "#d08a00") +
+  geom_vline(xintercept = 3, linetype = "dashed", colour = "#d08a00") +
+  scale_colour_manual(values = c("in the risk set" = "#3b82c4", "in the risk set, defaults" = "#d6336c",
+                                 "left before month 3" = "grey75")) +
+  scale_x_continuous(breaks = 0:6) +
+  labs(x = "month", y = NULL, colour = NULL) +
+  theme_minimal() + theme(legend.position = "top")
+```
 
 $$
 \ell = -\log \frac{e^{r_B}}{e^{r_A} + e^{r_B}}

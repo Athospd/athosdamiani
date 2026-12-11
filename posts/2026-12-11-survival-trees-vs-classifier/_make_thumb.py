@@ -1,6 +1,6 @@
-# Builds _thumb.html, the 1600x900 thumbnail for the survival trees post.
-# The curve is real R output, _stretch.png, made with _stretch.R (Kaplan-Meier on 6 / 60 / 600 / 6,000 simulated loans).
-# Render to PNG with headless Chrome:
+# Builds _thumb.html, the 1600x900 thumbnail for the survival trees post: the classifier returns a label,
+# the survival tree returns a time curve. The curve is real R output, _curve.png, made with _curve.R
+# (Kaplan-Meier on the 6,000 simulated loans). Render to PNG with headless Chrome:
 #   chrome --headless=new --hide-scrollbars --window-size=1600,900 --virtual-time-budget=6000 \
 #     --screenshot=thumbnail.png _thumb.html
 import base64, html, pathlib
@@ -33,41 +33,49 @@ def panel(x, y, w, h, label, accent):
     rect(x, y, w, 50, BAR)
     for i, c in enumerate([PINK, AMBER, MINT]):
         rect(x + 20 + i * 24, y + 19, 12, 12, c)
-    text(x + 104, y + 33, label, "lbl", MUTED)
+    text(x + 104, y + 34, label, "lbl", accent)
 
 
-# left: the real Kaplan-Meier curves
-PX, PY, PW, PH = 80, 90, 940, 640
-panel(PX, PY, PW, PH, "survfit(Surv(time, event) ~ 1)", MINT)
-img = base64.b64encode(pathlib.Path(__file__).with_name("_stretch.png").read_bytes()).decode()
-iw = PW - 40
-ih = iw * 810 / 1380
-out.append(f'<image x="{PX + 20}" y="{PY + 50 + (PH - 50 - ih) / 2}" width="{iw}" height="{ih}" '
-           f'href="data:image/png;base64,{img}"/>')
-text(PX + PW, PY + PH + 52, "simulated portfolio", "tag", AMBER, "end")
+def button(cx, y, w, label, accent):
+    rect(cx - w // 2 - 4, y - 4, w + 8, 96, accent)
+    rect(cx - w // 2, y, w, 88, PANEL)
+    text(cx, y + 60, label, "btn", accent, "middle")
 
-# right: title and the legend of sample sizes
-TX = 1290
-text(TX, 205, "survival", "title", HEAD, "middle")
-text(TX, 275, "trees", "title", HEAD, "middle")
-text(TX, 340, "vs the classifier", "sub", MUTED, "middle")
-text(TX, 380, "a curve, not a yes or no", "sub", MUTED, "middle")
-for i, (n, c) in enumerate([("6 loans", "#3d6f8c"), ("60 loans", "#5a8fb0"), ("600 loans", SKY), ("6,000 loans", MINT)]):
-    y = 480 + i * 52
-    rect(TX - 150, y - 10, 44, 6, c)
-    text(TX - 90, y, n, "leg", TEXT)
-y = 480 + 4 * 52
-for k in range(4):
-    rect(TX - 150 + k * 12, y - 10, 6, 6, TEXT)
-text(TX - 90, y, "true curve", "leg", TEXT)
+
+text(W // 2, 112, "a label vs a time", "title", HEAD, "middle")
+
+# left: the classifier -> a label
+LX, LY, LW, LH = 80, 190, 560, 600
+panel(LX, LY, LW, LH, "the classifier", SKY)
+cx = LX + LW // 2
+text(cx, LY + 165, "default within", "q", TEXT, "middle")
+text(cx, LY + 210, "6 months?", "q", TEXT, "middle")
+button(cx - 120, LY + 290, 190, "YES", PINK)
+button(cx + 120, LY + 290, 190, "NO", MINT)
+text(cx, LY + 520, "one label", "out", SKY, "middle")
+
+# "vs" between the panels
+text(700, LY + LH // 2 + 18, "vs", "vs", MUTED, "middle")
+
+# right: the survival tree -> a time curve
+RX, RY, RW, RH = 760, 190, 760, 600
+panel(RX, RY, RW, RH, "the survival tree", MINT)
+text(RX + RW // 2, RY + 110, "when?", "q", TEXT, "middle")
+img = base64.b64encode(pathlib.Path(__file__).with_name("_curve.png").read_bytes()).decode()
+iw = RW - 60
+ih = iw * 690 / 1140
+out.append(f'<image x="{RX + 30}" y="{RY + 125}" width="{iw}" height="{ih}" href="data:image/png;base64,{img}"/>')
+text(RX + RW // 2, RY + 578, "a curve over time", "out", MINT, "middle")
+text(RX + RW, RY + RH + 50, "simulated portfolio · 6,000 loans", "tag", AMBER, "end")
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
        f'shape-rendering="crispEdges">{"".join(out)}</svg>')
 page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Silkscreen&display=block" rel="stylesheet">
 <style>html,body{{margin:0;background:{BG}}} svg{{display:block}}
-.title{{font:68px Silkscreen,monospace}} .sub{{font:500 27px 'IBM Plex Mono',monospace}}
-.lbl{{font:600 20px 'IBM Plex Mono',monospace}} .leg{{font:600 24px 'IBM Plex Mono',monospace}}
+.title{{font:64px Silkscreen,monospace}} .vs{{font:36px Silkscreen,monospace}}
+.lbl{{font:600 24px 'IBM Plex Mono',monospace}} .q{{font:500 36px 'IBM Plex Mono',monospace}}
+.btn{{font:44px Silkscreen,monospace}} .out{{font:600 32px 'IBM Plex Mono',monospace}}
 .tag{{font:18px Silkscreen,monospace}}</style>
 </head><body>{svg}</body></html>"""
 pathlib.Path(__file__).with_name("_thumb.html").write_text(page, encoding="utf-8")

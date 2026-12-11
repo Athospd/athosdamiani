@@ -10,7 +10,1406 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Tue, 08 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Fri, 11 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>Survival trees vs the classifier: a curve instead of a yes or no</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/thumbnail.png" class="img-fluid"></p>
+<p>A credit model is usually asked one question: will this loan default within six months, yes or no? A survival model is asked a different one: <em>when</em>? And it is allowed to not know the answer for loans that are still running. I made a <a href="https://www.youtube.com/watch?v=4HXfnkGMwQQ">14-minute video</a> about survival trees and how they compare with that classifier. It follows my <a href="https://www.youtube.com/watch?v=EGC4iJa1Y60">earlier video on the Gradient Boosting Survival Tree (GBST) paper</a>. This post is the written version, with the R code behind every number.</p>
+<div class="quarto-video ratio ratio-16x9"><iframe data-external="1" src="https://www.youtube.com/embed/4HXfnkGMwQQ" title="" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen=""></iframe></div>
+<p>The examples are deliberately small: three popsicles, three loans, six loans. Where a small example can’t show something, I use a simulated portfolio of 6,000 loans whose true survival curve I know. Everything below runs with <code>{survival}</code> and <code>{ggplot2}</code>.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Packages and helpers</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(survival)</span>
+<span id="cb1-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(ggplot2)</span>
+<span id="cb1-3">n_fmt <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(x) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">format</span>(x, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">big.mark =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">","</span>)</span>
+<span id="cb1-4">f2 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(x) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sprintf</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"%.2f"</span>, x)</span>
+<span id="cb1-5">pct <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(x, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">d =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste0</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">format</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x, d), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nsmall =</span> d), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"%"</span>)</span></code></pre></div></div>
+</details>
+</div>
+<section id="a-curve-not-a-number" class="level2">
+<h2 class="anchored" data-anchor-id="a-curve-not-a-number">A curve, not a number</h2>
+<p>Start with something simpler than loans: three popsicles, watched for 30 minutes. A melts at minute 10, C at minute 20, and B is still frozen when we stop watching at minute 30.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">pop <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">id =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"C"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">time =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">30</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>))</span>
+<span id="cb2-2">pop</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>  id time event
+1  A   10     1
+2  B   30     0
+3  C   20     1</code></pre>
+</div>
+</div>
+<p>Every row carries two numbers: a time and a flag. <code>event = 1</code> means we saw it happen. <code>event = 0</code> means we stopped looking first. That zero is called <strong>censoring</strong>. B isn’t a popsicle that never melts; it’s a popsicle we stopped watching. Survival data keeps that partial information instead of pretending to know the ending.</p>
+<p>The Kaplan-Meier estimator turns those rows into a staircase:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">km_pop <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survfit</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(time, event) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> pop)</span>
+<span id="cb4-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summary</span>(km_pop)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>Call: survfit(formula = Surv(time, event) ~ 1, data = pop)
+
+ time n.risk n.event survival std.err lower 95% CI upper 95% CI
+   10      3       1    0.667   0.272       0.2995            1
+   20      2       1    0.333   0.272       0.0673            1</code></pre>
+</div>
+</div>
+<p>At minute 10, one of three melts, so 2/3 are left. At minute 20, one of the two still frozen melts, so 1/3 is left. At minute 30, B leaves without a step: its fate is carried forward, not guessed.</p>
+<p>That staircase is what a survival tree puts in its leaves. A normal classification tree leaf returns one number, a default rate. A survival tree leaf returns a whole curve, built from everyone who landed in that leaf. A new loan walks down the tree to a leaf and gets handed a curve, and the 3-, 6- and 12-month default probabilities are all read off it.</p>
+</section>
+<section id="a-simulated-portfolio" class="level2">
+<h2 class="anchored" data-anchor-id="a-simulated-portfolio">A simulated portfolio</h2>
+<p>For the bigger pictures I simulate 6,000 loans. Each has a risk score <code>x</code> between 0 and 1 and a yes/no flag <code>z</code>. The true time to default is Weibull, with a risk that grows with both. Each loan also has an age at the snapshot, between 0 and 36 months: a loan is censored at its age if it hasn’t defaulted yet.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">20261211</span>)</span>
+<span id="cb6-2">N <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6000</span></span>
+<span id="cb6-3">x <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">runif</span>(N)</span>
+<span id="cb6-4">z <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rbinom</span>(N, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.35</span>)</span>
+<span id="cb6-5">eta <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (x <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.5</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.7</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> z                       <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># log relative risk</span></span>
+<span id="cb6-6">true_time <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">runif</span>(N)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(eta))<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">^</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.3</span>)</span>
+<span id="cb6-7">age <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">runif</span>(N, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">36</span>)                                <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># months since the loan was opened</span></span>
+<span id="cb6-8">sim <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(x, z, eta,</span>
+<span id="cb6-9">                  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">time =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">pmin</span>(true_time, age),</span>
+<span id="cb6-10">                  <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.integer</span>(true_time <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;=</span> age),</span>
+<span id="cb6-11">                  age)</span>
+<span id="cb6-12"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">loans =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(sim), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">defaults =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event))</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>   loans defaults 
+    6000     2233 </code></pre>
+</div>
+</div>
+<p>Because the data are simulated, the true survival curve is known: <img src="https://latex.codecogs.com/png.latex?S(t)%20=%20%5Ctext%7Bmean%7D_i%20%5Cexp%5C%7B-(t/40)%5E%7B1.3%7D%20e%5E%7B%5Ceta_i%7D%5C%7D">. I’ll use it to check the estimates.</p>
+</section>
+<section id="how-a-survival-tree-splits" class="level2">
+<h2 class="anchored" data-anchor-id="how-a-survival-tree-splits">How a survival tree splits</h2>
+<p>A classification tree splits to make each side purer. A survival tree splits to make the two sides <em>survive differently</em>. The classic yardstick is the log-rank statistic, used by random survival forests (<a href="https://arxiv.org/abs/0811.1645">Ishwaran et al., 2008</a>) and by scikit-survival’s <a href="https://scikit-survival.readthedocs.io/"><code>SurvivalTree</code></a>. At every default time, it compares how many defaults each side had with how many it should have had if both sides shared one curve. Large gaps between observed and expected, added up over time, give a large statistic.</p>
+<p><code>survdiff()</code> computes it. Here is the root split: try a grid of cuts on the score and keep the one with the largest <img src="https://latex.codecogs.com/png.latex?%5Cchi%5E2">.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1">cuts <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">quantile</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>x, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.05</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.95</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.025</span>))</span>
+<span id="cb8-2">chisq <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sapply</span>(cuts, <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(cc) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survdiff</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(time, event) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">I</span>(x <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> cc), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> sim)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>chisq)</span>
+<span id="cb8-3">best_cut <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">unname</span>(cuts[<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">which.max</span>(chisq)])</span>
+<span id="cb8-4"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">cut =</span> best_cut, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">chisq =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">max</span>(chisq))</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>        cut       chisq 
+  0.5868946 415.4655267 </code></pre>
+</div>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Plot the scan</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">cut =</span> cuts, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">chisq =</span> chisq), <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(cut, chisq)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-2">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#3b82c4"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#3b82c4"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_vline</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">xintercept =</span> best_cut, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linetype =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dashed"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#d08a00"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"cut on the risk score"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"log-rank χ²"</span>,</span>
+<span id="cb10-5">       <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Simulated data: 6,000 loans, one score"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb10-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Log-rank χ² for every candidate cut on the score, simulated portfolio. The best cut is the tree’s root split.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<p>It peaks at a cut of 0.59, with <img src="https://latex.codecogs.com/png.latex?%5Cchi%5E2"> = 415.5. Above that cut, loans default faster. Split again inside each side, and again, and you get leaves with their own curves. The tree mechanics are the usual ones; only the yardstick changed.</p>
+<p>A random survival forest grows hundreds of these trees on bootstrap samples, with random candidate splits, and averages their leaves’ cumulative hazard curves (the Nelson-Aalen estimate, more on it below). One tree’s curve is jagged; the average is smooth. The video shows 200 hand-grown trees for one simulated loan.</p>
+<p>Likelihood-based survival models, like GBST, grade with a loss instead. Each loan adds its own term to one total. A loan that defaulted is scored on the risk the model gave it at that moment; a censored loan is scored on its chance of lasting at least as long as we watched it. Two shapes of evidence, added into one sum.</p>
+</section>
+<section id="the-six-month-window" class="level2">
+<h2 class="anchored" data-anchor-id="the-six-month-window">The six-month window</h2>
+<p>Now the classifier’s side. Its label is “defaulted within six months”, and that label needs six months of history. A loan opened last month doesn’t have one, so it’s dropped.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1">old <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>age <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span></span>
+<span id="cb11-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">dropped =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!</span>old), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">dropped_share =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mean</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!</span>old), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">already_defaulted =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event[<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!</span>old]))</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>          dropped     dropped_share already_defaulted 
+      977.0000000         0.1628333        57.0000000 </code></pre>
+</div>
+</div>
+<p>In this simulated portfolio that’s 977 loans out of 6,000, the newest 16%. 57 of them have already defaulted. Their label is known, but young loans are dropped as a group, so the model never sees those early defaults. The window also builds in a lag: every new loan waits six months before it can teach the model anything.</p>
+<p>The survival version keeps every loan. A two-month-old loan says: no default in months one and two, unknown after that. And because it returns a curve, three months, six or twelve come from the same model. The classifier needs one label, and one model, per horizon.</p>
+<p>Does it pay off? In the <a href="https://arxiv.org/abs/1908.03385">GBST paper</a> (Bai, Zheng and Shen), the survival model had a higher C-index than an otherwise similar XGBoost classifier on both datasets. On Lending Club the margin is small: 0.6867 against 0.6809, with intervals of 0.6735–0.6999 and 0.6665–0.6953 that overlap. On the private 360 Finance data it’s larger: 0.7997 against 0.7742.</p>
+<p>The costs are real too. The authors describe training on a large dataset as “very time-costly”, and build each tree on a random subsample. And even they trimmed data: on Lending Club, loans issued after 2013 were not used, because they had less than 24 months of observation.</p>
+</section>
+<section id="rows-that-grow" class="level2">
+<h2 class="anchored" data-anchor-id="rows-that-grow">Rows that grow</h2>
+<p>There are two ways to hand survival data to a model. <strong>Compact</strong>: one row per loan, with a time and a flag, like the popsicles. Kaplan-Meier, log-rank trees and Cox models read this directly. <strong>Expanded</strong>: one row per loan for every month it was at risk, labelled 1 only in the month it defaults. That’s a person-period table, and any ordinary classifier can learn a monthly hazard from it. GBST trains on this kind of table.</p>
+<p>Three toy loans: A was watched for six months without defaulting, B defaulted in month three, C is two months old.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1">loans <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">id =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"C"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">time =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span>
+<span id="cb13-2">pp <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">do.call</span>(rbind, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">lapply</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq_len</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(loans)), <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(i) {</span>
+<span id="cb13-3">  m <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq_len</span>(loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time[i])</span>
+<span id="cb13-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">id =</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>id[i], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">month =</span> m, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.integer</span>(loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>event[i] <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&amp;</span> m <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time[i]))</span>
+<span id="cb13-5">}))</span>
+<span id="cb13-6"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(pp)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 11</code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1">pp[pp<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>id <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>, ]</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>   id month y
+7   B     1 0
+8   B     2 0
+9   B     3 1
+10  C     1 0
+11  C     2 0</code></pre>
+</div>
+</div>
+<p>Three rows become 11. The price is rows, and the clock sets it. For the simulated portfolio:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1">rows <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">loans    =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(sim),</span>
+<span id="cb17-2">          <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by_month =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ceiling</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time)),</span>
+<span id="cb17-3">          <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by_week  =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ceiling</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">52</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>)),</span>
+<span id="cb17-4">          <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by_day   =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ceiling</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">365</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>)))</span>
+<span id="cb17-5"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">n_fmt</span>(rows)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>      loans    by_month     by_week      by_day 
+"    6,000" "   83,996" "  353,865" "2,465,941" </code></pre>
+</div>
+</div>
+<p>Going the other way has its own catches. A continuous-time model on monthly data meets ties: many loans default in the same month, which needs a correction such as Breslow’s or Efron’s (<code>coxph()</code> uses Efron by default). And features that change during the loan bring rows back: one row for each stretch where they stayed the same.</p>
+<p>So which is better? I don’t think either family wins everywhere. My rule of thumb is to match the clock to the process: monthly installments, a monthly table; a truly continuous clock, a continuous model.</p>
+</section>
+<section id="two-losses-loan-by-loan" class="level2">
+<h2 class="anchored" data-anchor-id="two-losses-loan-by-loan">Two losses, loan by loan</h2>
+<p>The same three loans, graded the traditional way. Only A and B have a six-month label (C is too young). Say a toy classifier gives them 15% and 65%:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1">p <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">A =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.15</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">B =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.65</span>)</span>
+<span id="cb19-2">y <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">A =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">B =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>)</span>
+<span id="cb19-3">ce <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>(y <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(p) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> y) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> p))</span>
+<span id="cb19-4"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(ce, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">mean =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mean</span>(ce)), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>    A     B  mean 
+0.163 0.431 0.297 </code></pre>
+</div>
+</div>
+<p>Each loan gets its cross-entropy, and the two are averaged. Loan C never enters.</p>
+<p>The Cox partial likelihood works differently. It only fires at default times, and the only default here is B, in month three. At that instant the <strong>risk set</strong> is everyone still being watched: A and B. C left at month two, so it isn’t there. The loss asks how much of the odds the model spread over the risk set went to the loan that defaulted:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Cell%20=%20-%5Clog%20%5Cfrac%7Be%5E%7Br_B%7D%7D%7Be%5E%7Br_A%7D%20+%20e%5E%7Br_B%7D%7D%0A"></p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb21-1">cox_loss <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(r) {                  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># r = risk scores for A, B, C; one event: B at month 3</span></span>
+<span id="cb21-2">  at_risk <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> loans<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span></span>
+<span id="cb21-3">  <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>(r[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>] <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(r[at_risk]))))</span>
+<span id="cb21-4">}</span>
+<span id="cb21-5"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cox_loss</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] 0.6931472</code></pre>
+</div>
+</div>
+<p>With everyone scored the same, B gets half, and <img src="https://latex.codecogs.com/png.latex?-%5Clog%20%5Ctfrac12%20%5Capprox%200.693">. Notice that loan C, the one the survival model promised to keep, adds nothing to this loss: it never shares a risk set with a default. That’s not a bug. With more defaults spread over time, most censored loans do sit in several risk sets before they leave.</p>
+<p>So there are three ways to add up a loss: per loan for the classifier, per loan-month for the hazard table, and per default time for Cox.</p>
+</section>
+<section id="adding-a-second-tree" class="level2">
+<h2 class="anchored" data-anchor-id="adding-a-second-tree">Adding a second tree</h2>
+<p>Boosting doesn’t average trees. It adds their raw scores and squashes the sum once at the end: a sigmoid for a monthly hazard, an exponential for a Cox risk. Here are two rounds on the 11-row table, with the XGBoost leaf weight <img src="https://latex.codecogs.com/png.latex?w%20=%20-%5Csum%20g%20/%20%5Csum%20h">.</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1">bce <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(h, y) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>(y <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(h) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> y) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">log</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> h))</span>
+<span id="cb23-2">h1 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mean</span>(pp<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y)                            <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># tree 1: one leaf, hazard 1/11 everywhere</span></span>
+<span id="cb23-3">f1 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">qlogis</span>(h1)</span>
+<span id="cb23-4">g <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> h1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> pp<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y                              <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># gradient and hessian of the log loss</span></span>
+<span id="cb23-5">hs <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> h1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> (<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> h1)</span>
+<span id="cb23-6">in_B <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> pp<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>id <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>                         <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># tree 2 splits {A, C} from {B}</span></span>
+<span id="cb23-7">w <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tapply</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>g, in_B, sum) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">tapply</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rep</span>(hs, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nrow</span>(pp)), in_B, sum)</span>
+<span id="cb23-8">h2 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plogis</span>(f1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ifelse</span>(in_B, w[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TRUE"</span>], w[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"FALSE"</span>]))</span>
+<span id="cb23-9"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">loss_tree1 =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">bce</span>(h1, pp<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y)), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">w_AC =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">unname</span>(w[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"FALSE"</span>]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">w_B =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">unname</span>(w[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TRUE"</span>]),</span>
+<span id="cb23-10">        <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">hazard_AC =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plogis</span>(f1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> w[[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"FALSE"</span>]]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">hazard_B =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">plogis</span>(f1 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> w[[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TRUE"</span>]]),</span>
+<span id="cb23-11">        <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">loss_tree2 =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">bce</span>(h2, pp<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>y))), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>loss_tree1       w_AC        w_B  hazard_AC   hazard_B loss_tree2 
+     3.351     -1.100      2.933      0.032      0.653      2.804 </code></pre>
+</div>
+</div>
+<p>The loss falls from 3.35 to 2.80. A and C’s monthly hazard drops to 3.2%, and B’s jumps to 65.3%. But look at B’s paying months: their loss went from 0.10 to 1.06. The tree can’t tell month one from month three, so B gets the same hazard every month. Give the trees a month feature, or a value per month in each leaf, as GBST does, and that goes away.</p>
+<p>The Cox version, with the same split, couples the loans through the gradient. At scores of zero, A’s gradient is +0.5 (blamed for its share of the odds), B’s is −0.5 (pulled up), and C’s is 0. With hessians of 0.25, the leaf weights come out at −2 and +2:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1">r2 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">A =</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">B =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">C =</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span>
+<span id="cb25-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cox_loss</span>(r2)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>         B 
+0.01814993 </code></pre>
+</div>
+</div>
+<p>The loss drops from 0.693 to 0.018. And C’s score moved too, down to −2, without C teaching the model anything: it shares a leaf with A and inherits A’s score.</p>
+</section>
+<section id="the-staircase" class="level2">
+<h2 class="anchored" data-anchor-id="the-staircase">The staircase</h2>
+<p>A Cox score is only relative. To turn it into a probability you need a baseline cumulative hazard, estimated at each default time with Breslow’s formula. Here there’s one step, one default over the summed risk of the risk set:</p>
+<p><img src="https://latex.codecogs.com/png.latex?%0A%5Chat%20H_0(3)%20=%20%5Cfrac%7B1%7D%7Be%5E%7Br_A%7D%20+%20e%5E%7Br_B%7D%7D%20=%20%5Cfrac%7B1%7D%7Be%5E%7B-2%7D%20+%20e%5E%7B2%7D%7D%0A"></p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb27" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb27-1">fit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">coxph</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(time, event) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">offset</span>(r2), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cbind</span>(loans, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">r2 =</span> r2))</span>
+<span id="cb27-2">H0 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summary</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survfit</span>(fit, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">newdata =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">r2 =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">times =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>cumhaz</span>
+<span id="cb27-3">P6 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>H0 <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">A =</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">B =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)))</span>
+<span id="cb27-4"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">H0 =</span> H0, P6), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>   H0     A     B 
+0.133 0.018 0.625 </code></pre>
+</div>
+</div>
+<p>Loan A’s chance of defaulting by month six is 1.8%, and B’s is 62.5%. Ask for three months, six or twelve: after month three the answers never change. One default bought one step, and the curve stays flat forever.</p>
+<p>More defaults buy more steps. Six loans, with three defaults in three different months:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb29" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb29-1">L6 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">id =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste0</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"L"</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">time =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">event =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span>
+<span id="cb29-2">s6 <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summary</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survfit</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(time, event) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> L6, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ctype =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">times =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>))</span>
+<span id="cb29-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">month =</span> s6<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">at_risk =</span> s6<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>n.risk, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">kaplan_meier =</span> s6<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>surv,</span>
+<span id="cb29-4">                 <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nelson_aalen =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>s6<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>cumhaz)), <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>)</span></code></pre></div></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>  month at_risk kaplan_meier nelson_aalen
+1     2       5         0.80         0.82
+2     4       3         0.53         0.59
+3     6       2         0.27         0.36</code></pre>
+</div>
+</div>
+<p>Kaplan-Meier multiplies what survives each step. Nelson-Aalen adds up the hazards instead, which is what random survival forest leaves store: same steps, falling a little less. With different risk scores, a Cox model gives every loan this baseline raised to a power, <img src="https://latex.codecogs.com/png.latex?S(t%20%5Cmid%20r)%20=%20S_0(t)%5E%7Be%5Er%7D">: the same steps, falling harder for riskier loans.</p>
+<p>And with enough defaults, the staircase becomes a curve. Here is the Kaplan-Meier estimate on the first 6, 60, 600 and 6,000 simulated loans, against the true curve:</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Kaplan-Meier on growing samples</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1">grid <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">36</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.1</span>)</span>
+<span id="cb31-2">km_n <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">do.call</span>(rbind, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">lapply</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">60</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">600</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6000</span>), <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(n) {</span>
+<span id="cb31-3">  s <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">summary</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">survfit</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">Surv</span>(time, event) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> sim[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span>n, ]), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">times =</span> grid, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">extend =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>)</span>
+<span id="cb31-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">n =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">n_fmt</span>(n), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"loans"</span>), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">t =</span> s<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>time, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">surv =</span> s<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>surv)</span>
+<span id="cb31-5">}))</span>
+<span id="cb31-6">km_n<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>n <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">factor</span>(km_n<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>n, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">unique</span>(km_n<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>n))</span>
+<span id="cb31-7">truth <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">data.frame</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">t =</span> grid, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">surv =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sapply</span>(grid, <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(t) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">mean</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>(t <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">40</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">^</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1.3</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">exp</span>(sim<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>eta)))))</span>
+<span id="cb31-8"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(km_n, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(t, surv)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb31-9">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_line</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">data =</span> truth, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">linetype =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"dashed"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"grey40"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb31-10">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_step</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2f9e6a"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb31-11">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span>n, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">nrow =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb31-12">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_x_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">breaks =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">24</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">36</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb31-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"month"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"still paying"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">subtitle =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Simulated data"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb31-14">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>()</span></code></pre></div></div>
+</details>
+<div class="cell-output-display">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index_files/figure-html/unnamed-chunk-16-1.png" class="img-fluid figure-img" width="768"></p>
+<figcaption>Kaplan-Meier on the first n loans of the simulated portfolio (solid) against its true survival curve (dashed). More defaults buy more, smaller steps.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+<section id="why-the-classifier-still-wins" class="level2">
+<h2 class="anchored" data-anchor-id="why-the-classifier-still-wins">Why the classifier still wins</h2>
+<p>Side by side, survival modelling keeps young loans, gives timing, and reads any horizon off one curve. The classifier gives one probability, with simple losses, standard tools and a long track record. In credit the classifier is still the usual choice, and I think the reasons are practical:</p>
+<ul>
+<li><strong>Audits.</strong> One probability from a well-known classifier is easier to validate than a score, a baseline curve and a chosen horizon.</li>
+<li><strong>A small gain, with cheap fixes.</strong> The GBST paper’s gain on Lending Club is small, and the classifier’s problems have cheap workarounds: retrain often, or fit one model per horizon.</li>
+<li><strong>Tooling.</strong> Systems and people are built around one probability per loan.</li>
+<li><strong>Data.</strong> The curve needs many defaults, spread over time. Thin data gives you back the one-step staircase.</li>
+</ul>
+<p>If you want to go further: competing risks, where a loan can also end by early payoff; features that change during the loan; and neural survival models. For the boosting maths in more detail, there’s the <a href="https://www.youtube.com/watch?v=EGC4iJa1Y60">GBST video</a>.</p>
+<p>Sources: <a href="https://arxiv.org/abs/0811.1645">Random survival forests</a> (Ishwaran, Kogalur, Blackstone and Lauer, 2008), the <a href="https://scikit-survival.readthedocs.io/">scikit-survival documentation</a>, and <a href="https://arxiv.org/abs/1908.03385">Gradient Boosting Survival Tree with Applications in Credit Scoring</a> (Bai, Zheng and Shen).</p>
+
+
+</section>
+
+ ]]></description>
+  <category>r</category>
+  <category>statistics</category>
+  <category>survival</category>
+  <category>machine learning</category>
+  <category>credit</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/</guid>
+  <pubDate>Fri, 11 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>Disease survival analysis: time to recovery, as a {targets} pipeline</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -10960,356 +12359,6 @@ font-style: inherit;">kable</span>()</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2021-01-08-tabulizer/</guid>
   <pubDate>Fri, 08 Jan 2021 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2021-01-08-tabulizer/tabulizer.webp" medium="image" type="image/webp"/>
-</item>
-<item>
-  <title>XGBoost predictions straight from SQL</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>What you’ll learn to do by the end of this post is:</p>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/xgboost_para_sql.gif"></p>
-<p>That is, once you have an XGBoost model fitted in your R, you can ask {tidypredict} to generate the SQL query that would compute the score. PS: the XGBoost in the gif has 2 trees.</p>
-<section id="reasons-to-use-it" class="level3">
-<h3 class="anchored" data-anchor-id="reasons-to-use-it">Reasons to use it</h3>
-<p>If there is a very powerful SQL server (or cluster, etc), the prediction can be done directly inside the database, with no need for other tools. Also, putting it into production will be a CTRL+C/CTRL+V away =P.</p>
-</section>
-<section id="the-xgboost-predictor" class="level3">
-<h3 class="anchored" data-anchor-id="the-xgboost-predictor">The XGBoost predictor</h3>
-<p>The value predicted by XGBoost is, deep down, a sum of CASE WHEN’s (or IF ELSE’s). The number of trees defines how many CASE WHEN’s will be added up.</p>
-<p>The predictor of an XGBoost with 2 trees would look like this in SQL:</p>
-<pre><code>&lt;SQL&gt; 0.0 + CASE
-WHEN ((`dose` &lt; 5.0 OR ((`dose`) IS NULL))) THEN (-1.95000005)
-WHEN (`dose` &gt;= 14.0 AND `dose` &gt;= 5.0) THEN (-1.6500001)
-WHEN ((`dose` &lt; 10.0 OR ((`dose`) IS NULL)) AND (`dose` &lt; 14.0 OR ((`dose`) IS NULL)) AND `dose` &gt;= 5.0) THEN (1.05000007)
-WHEN (`dose` &gt;= 10.0 AND (`dose` &lt; 14.0 OR ((`dose`) IS NULL)) AND `dose` &gt;= 5.0) THEN (1.35000002)
-END + CASE
-WHEN ((`dose` &lt; 5.0 OR ((`dose`) IS NULL))) THEN (-1.36500013)
-WHEN (`dose` &gt;= 14.0 AND `dose` &gt;= 5.0) THEN (-1.15499997)
-WHEN ((`dose` &lt; 10.0 OR ((`dose`) IS NULL)) AND (`dose` &lt; 14.0 OR ((`dose`) IS NULL)) AND `dose` &gt;= 5.0) THEN (0.734999955)
-WHEN (`dose` &gt;= 10.0 AND (`dose` &lt; 14.0 OR ((`dose`) IS NULL)) AND `dose` &gt;= 5.0) THEN (0.945000052)
-END + 0.5</code></pre>
-</section>
-<section id="minimal-code" class="level3">
-<h3 class="anchored" data-anchor-id="minimal-code">Minimal code</h3>
-<p>The true hero of the code below is the line <code>tidypredict_sql(xgb_fit$fit, con)</code> from the <a href="https://tidypredict.tidymodels.org/"><code>{tidypredict}</code></a> package, which takes the fitted XGBoost object and returns the SQL query with the CASE WHEN’s.</p>
-<section id="fitting-the-xgboost-with-tidymodels" class="level4">
-<h4 class="anchored" data-anchor-id="fitting-the-xgboost-with-tidymodels">Fitting the XGBoost with {tidymodels}</h4>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidymodels)</span>
-<span id="cb2-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidypredict)</span>
-<span id="cb2-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(xgboost)</span>
-<span id="cb2-4"></span>
-<span id="cb2-5"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># data -----------------------------------------------------</span></span>
-<span id="cb2-6">data <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tibble</span>(</span>
-<span id="cb2-7">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">dose =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">18</span>),</span>
-<span id="cb2-8">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">eficacia =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">6</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>, <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>)</span>
-<span id="cb2-9">)</span>
-<span id="cb2-10"></span>
-<span id="cb2-11"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># model specification -------------------------------------</span></span>
-<span id="cb2-12">xgb_model <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">boost_tree</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">min_n =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, </span>
-<span id="cb2-13">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">trees =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span></span>
-<span id="cb2-14">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"xgboost"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lambda =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_mode</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"regression"</span>)</span>
-<span id="cb2-17"></span>
-<span id="cb2-18"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># model fit ----------------------------------------------</span></span>
-<span id="cb2-19">xgb_fit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(xgb_model, eficacia <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> dose, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> data)</span>
-<span id="cb2-20"></span>
-<span id="cb2-21"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Connection to the SQL database --------------------------</span></span>
-<span id="cb2-22">con <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> DBI<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dbConnect</span>(RSQLite<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">SQLite</span>(), <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"meu_sqlite_db.db"</span>)</span>
-<span id="cb2-23"></span>
-<span id="cb2-24"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Transcribing XGBoost to SQL -----------------------------</span></span>
-<span id="cb2-25"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tidypredict_sql</span>(xgb_fit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fit, con)</span>
-<span id="cb2-26"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## &lt;SQL&gt; (CASE</span></span>
-<span id="cb2-27"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## WHEN (`dose` &lt; 15.0 OR (`dose` IS NULL)) THEN -1.6500001</span></span>
-<span id="cb2-28"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## ELSE -1.95000005</span></span>
-<span id="cb2-29"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## </span><span class="re">END</span><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;"> + CASE</span></span>
-<span id="cb2-30"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## WHEN (`dose` &lt; 10.0 OR (`dose` IS NULL)) THEN 0.734999955</span></span>
-<span id="cb2-31"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## ELSE 0.945000052</span></span>
-<span id="cb2-32"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## </span><span class="re">END</span><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">) + 0.5</span></span></code></pre></div></div>
-</div>
-</section>
-<section id="using-dplyr-to-run-code-in-sql" class="level4">
-<h4 class="anchored" data-anchor-id="using-dplyr-to-run-code-in-sql">Using {dplyr} to run code in SQL</h4>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># just uploading the data to the SQL database --------</span></span>
-<span id="cb3-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">copy_to</span>(con, data, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"data"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">overwrite =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>)</span>
-<span id="cb3-3"></span>
-<span id="cb3-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># Creating the `pred` column with the SQL predictions</span></span>
-<span id="cb3-5">data_sql <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tbl</span>(con, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"data"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb3-7">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">pred =</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!!</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tidypredict_sql</span>(xgb_fit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fit, con)</span>
-<span id="cb3-8">  )</span>
-<span id="cb3-9"></span>
-<span id="cb3-10"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># result ----------------------------------------------</span></span>
-<span id="cb3-11">data_sql</span>
-<span id="cb3-12"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## # Source:   SQL [4 x 3]</span></span>
-<span id="cb3-13"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## # Database: sqlite 3.51.2 [C:\Users\ap_da\athosdamiani\posts\2020-08-29-xgboost-sql\meu_sqlite_db.db]</span></span>
-<span id="cb3-14"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##    dose eficacia   pred</span></span>
-<span id="cb3-15"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   &lt;dbl&gt;    &lt;dbl&gt;  &lt;dbl&gt;</span></span>
-<span id="cb3-16"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 1     2       -6 -0.415</span></span>
-<span id="cb3-17"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 2     8        4 -0.415</span></span>
-<span id="cb3-18"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 3    12        5 -0.205</span></span>
-<span id="cb3-19"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 4    18       -5 -0.505</span></span></code></pre></div></div>
-</div>
-<p>PS: the <code>tidypredict_sql()</code> function returns a string, so we use the <code>!!</code> operator to interpret it as literal R code. This part can be confusing because dplyr will take the code and turn it into the literal, but it <strong>won’t</strong> run the code in R, it will translate from R to SQL directly (and that’s why it works, because the string isn’t valid R code =P).</p>
-</section>
-<section id="sql-behind-the-scenes" class="level4">
-<h4 class="anchored" data-anchor-id="sql-behind-the-scenes">SQL behind the scenes</h4>
-<p>The <code>data_sql</code> table generated above by {dplyr} is actually an SQL query. The <code>show_query()</code> function shows the resulting translation:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">show_query</span>(data_sql)</span>
-<span id="cb4-2"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## &lt;SQL&gt;</span></span>
-<span id="cb4-3"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## SELECT</span></span>
-<span id="cb4-4"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   `data`.*,</span></span>
-<span id="cb4-5"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   (CASE</span></span>
-<span id="cb4-6"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## WHEN (`dose` &lt; 15.0 OR (`dose` IS NULL)) THEN -1.6500001</span></span>
-<span id="cb4-7"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## ELSE -1.95000005</span></span>
-<span id="cb4-8"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## </span><span class="re">END</span><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;"> + CASE</span></span>
-<span id="cb4-9"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## WHEN (`dose` &lt; 10.0 OR (`dose` IS NULL)) THEN 0.734999955</span></span>
-<span id="cb4-10"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## ELSE 0.945000052</span></span>
-<span id="cb4-11"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## </span><span class="re">END</span><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">) + 0.5 AS `pred`</span></span>
-<span id="cb4-12"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## FROM `data`</span></span></code></pre></div></div>
-</div>
-</section>
-</section>
-<section id="summary" class="level2">
-<h2 class="anchored" data-anchor-id="summary">Summary</h2>
-<ul>
-<li>XGBoost to SQL is as simple as one line of code: <code>tidypredict_sql(xgb_fit$fit, con)</code></li>
-<li>The SQL query can be used inside <code>mutate()</code> with <code>!!</code></li>
-<li>XGBoost predictions are no rocket science, they are simple sums of CASE WHEN’s.</li>
-</ul>
-<section id="appendix-the-two-trees" class="level3">
-<h3 class="anchored" data-anchor-id="appendix-the-two-trees">Appendix: the two trees</h3>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(DiagrammeR)</span>
-<span id="cb5-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">xgb.plot.tree</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">model=</span>xgb_fit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fit)</span></code></pre></div></div>
-<div class="cell-output-display">
-<div class="grViz html-widget html-fill-item" id="htmlwidget-585e52f47b3a081e851e" style="width:100%;height:464px;"></div>
-<script type="application/json" data-for="htmlwidget-585e52f47b3a081e851e">{"x":{"diagram":"digraph {\n\ngraph [layout = \"dot\",\n       rankdir = \"LR\"]\n\nnode [color = \"DimGray\",\n      style = \"filled\",\n      fontname = \"Helvetica\"]\n\nedge [color = \"DimGray\",\n     arrowsize = \"1.5\",\n     arrowhead = \"vee\",\n     fontname = \"Helvetica\"]\n\n  \"1\" [label = \"Tree 1\ndose\nCover: 4\nGain: 19.7633343\", fillcolor = \"Beige\", shape = \"rectangle\", fontcolor = \"black\"] \n  \"2\" [label = \"Leaf\nCover: 1\nValue: -1.36500013\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"3\" [label = \"dose\nCover: 3\nGain: 29.4816647\", fillcolor = \"Beige\", shape = \"rectangle\", fontcolor = \"black\"] \n  \"4\" [label = \"dose\nCover: 2\nGain: 0.244999886\", fillcolor = \"Beige\", shape = \"rectangle\", fontcolor = \"black\"] \n  \"5\" [label = \"Leaf\nCover: 1\nValue: -1.15499997\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"6\" [label = \"Leaf\nCover: 1\nValue: 0.734999955\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"7\" [label = \"Leaf\nCover: 1\nValue: 0.945000052\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"8\" [label = \"Tree 0\ndose\nCover: 4\nGain: 40.3333321\", fillcolor = \"Beige\", shape = \"rectangle\", fontcolor = \"black\"] \n  \"9\" [label = \"Leaf\nCover: 1\nValue: -1.95000005\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"10\" [label = \"dose\nCover: 3\nGain: 60.1666679\", fillcolor = \"Beige\", shape = \"rectangle\", fontcolor = \"black\"] \n  \"11\" [label = \"dose\nCover: 2\nGain: 0.5\", fillcolor = \"Beige\", shape = \"rectangle\", fontcolor = \"black\"] \n  \"12\" [label = \"Leaf\nCover: 1\nValue: -1.6500001\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"13\" [label = \"Leaf\nCover: 1\nValue: 1.05000007\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n  \"14\" [label = \"Leaf\nCover: 1\nValue: 1.35000002\", fillcolor = \"Khaki\", shape = \"oval\", fontcolor = \"black\"] \n\"1\"->\"2\" [label = \"< 5\", style = \"bold\"] \n\"3\"->\"4\" [label = \"< 15\", style = \"bold\"] \n\"4\"->\"6\" [label = \"< 10\", style = \"bold\"] \n\"8\"->\"9\" [label = \"< 5\", style = \"bold\"] \n\"10\"->\"11\" [label = \"< 15\", style = \"bold\"] \n\"11\"->\"13\" [label = \"< 10\", style = \"bold\"] \n\"1\"->\"3\" [style = \"bold\", style = \"solid\"] \n\"3\"->\"5\" [style = \"solid\", style = \"solid\"] \n\"4\"->\"7\" [style = \"solid\", style = \"solid\"] \n\"8\"->\"10\" [style = \"solid\", style = \"solid\"] \n\"10\"->\"12\" [style = \"solid\", style = \"solid\"] \n\"11\"->\"14\" [style = \"solid\", style = \"solid\"] \n}","config":{"engine":"dot","options":null}},"evals":[],"jsHooks":[]}</script>
-</div>
-</div>
-
-
-</section>
-</section>
-
- ]]></description>
-  <category>tutorials</category>
-  <category>sql</category>
-  <category>xgboost</category>
-  <category>machine learning</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/</guid>
-  <pubDate>Sat, 29 Aug 2020 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/xgboost-sql.webp" medium="image" type="image/webp"/>
 </item>
 </channel>
 </rss>

@@ -3,6 +3,11 @@ title: "Projects"
 description: "Open-source contributions and personal projects, mostly in R."
 ---
 
+## Book
+
+**[Pipeline-Driven Analysis in the AI Era](https://athospd.github.io/pipeline-driven-analysis/)**
+: A book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding.
+
 ## R & reproducible workflows
 
 **[targetsboard](https://github.com/Athospd/targetsboard) · v0.1.0**

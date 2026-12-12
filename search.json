@@ -718,7 +718,7 @@
     "href": "index.html",
     "title": "Athos Damiani",
     "section": "",
-    "text": "nrounds = 01\nnrounds = 02\nnrounds = 03\nnrounds = 04\nnrounds = 05\nnrounds = 06\nnrounds = 07\nnrounds = 08\nnrounds = 09\nnrounds = 10\nnrounds = 11\nnrounds = 12\nnrounds = 13\nnrounds = 14\nnrounds = 15\nnrounds = 16\nnrounds = 17\nnrounds = 18\nnrounds = 19\nnrounds = 20\nnrounds = 21\nnrounds = 22\nnrounds = 23\nnrounds = 24\nnrounds = 25\nnrounds = 26\nnrounds = 27\nnrounds = 28\nnrounds = 29\nnrounds = 30\n\n\n\n\n\nData Scientist · Statistics · ML · Data Engineering\nI build ML models and shiny apps, the pipelines that feed them and the infrastructure to run them in production. 13+ years in finance, regulation and fraud prevention.\n\nPreviously at Nubank Bank of England Serasa Experian Itaú\n\n\nResume Projects  GitHub  LinkedIn  Email"
+    "text": "nrounds = 01\nnrounds = 02\nnrounds = 03\nnrounds = 04\nnrounds = 05\nnrounds = 06\nnrounds = 07\nnrounds = 08\nnrounds = 09\nnrounds = 10\nnrounds = 11\nnrounds = 12\nnrounds = 13\nnrounds = 14\nnrounds = 15\nnrounds = 16\nnrounds = 17\nnrounds = 18\nnrounds = 19\nnrounds = 20\nnrounds = 21\nnrounds = 22\nnrounds = 23\nnrounds = 24\nnrounds = 25\nnrounds = 26\nnrounds = 27\nnrounds = 28\nnrounds = 29\nnrounds = 30\n\n\n\n\n\nData Scientist · Statistics · ML · Data Engineering\nI build ML models and shiny apps, the pipelines that feed them and the infrastructure to run them in production. 13+ years in finance, regulation and fraud prevention.\n\nPreviously at Nubank Bank of England Serasa Experian Itaú\n\n\nResume Projects  Book  GitHub  LinkedIn  Email"
   },
   {
     "objectID": "index.html#stack",
@@ -1019,14 +1019,21 @@
     "href": "projects.html",
     "title": "Projects",
     "section": "",
-    "text": "targetsboard · v0.1.0\n\nAn experimental visual board for {targets} pipelines. Follow target status as a pipeline runs, inspect values and dependencies, and investigate warnings or errors with debugging context. ▶ Watch the demo\n\ndisease-survival-analysis\n\nSurvival analysis of time to recovery in 192 children — Kaplan-Meier curves and a Cox model — built as a {targets} pipeline whose rendered reports are targets too. Read the post"
+    "text": "Pipeline-Driven Analysis in the AI Era\n\nA book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding."
+  },
+  {
+    "objectID": "projects.html#book",
+    "href": "projects.html#book",
+    "title": "Projects",
+    "section": "",
+    "text": "Pipeline-Driven Analysis in the AI Era\n\nA book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding."
   },
   {
     "objectID": "projects.html#r-reproducible-workflows",
     "href": "projects.html#r-reproducible-workflows",
     "title": "Projects",
-    "section": "",
-    "text": "targetsboard · v0.1.0\n\nAn experimental visual board for {targets} pipelines. Follow target status as a pipeline runs, inspect values and dependencies, and investigate warnings or errors with debugging context. ▶ Watch the demo\n\ndisease-survival-analysis\n\nSurvival analysis of time to recovery in 192 children — Kaplan-Meier curves and a Cox model — built as a {targets} pipeline whose rendered reports are targets too. Read the post"
+    "section": "R & reproducible workflows",
+    "text": "R & reproducible workflows\n\ntargetsboard · v0.1.0\n\nAn experimental visual board for {targets} pipelines. Follow target status as a pipeline runs, inspect values and dependencies, and investigate warnings or errors with debugging context. ▶ Watch the demo\n\ndisease-survival-analysis\n\nSurvival analysis of time to recovery in 192 children — Kaplan-Meier curves and a Cox model — built as a {targets} pipeline whose rendered reports are targets too. Read the post"
   },
   {
     "objectID": "projects.html#data-ml-engineering",

@@ -1,0 +1,385 @@
+---
+title: "One neuron, two answers: bootstrapping a tiny neural network"
+description: "I simulated data with b1 = +3, fitted a one-neuron network with {torch}, and got −3 back from a perfect fit. Fitting it 1,000 more times on bootstrap samples shows why. The story covers identifiability, mirrored weights, and how the textbook standard errors come back."
+date: 2026-12-13
+author: "Athos Damiani"
+categories: ["r", "statistics", "machine learning", "torch"]
+image: thumbnail.png
+execute:
+  warning: false
+  message: false
+---
+
+![](thumbnail.png)
+
+In 2021 I wrote a [short R script](https://gist.github.com/Athospd/6979801242fe99e443ea2c18b0141c12) called "Asymptotic Results for a Neural Network Model". A regression has a well-known guarantee: with enough data, each estimated coefficient lands near the true value, its errors follow a bell curve, and you can compute its standard error. Does a neural network keep that guarantee? I took the smallest network I could build, fitted it 1,000 times, and looked at the weights. This post tells what I found. It is aimed at people who learned neural networks and regression in separate courses and never saw them side by side.
+
+```{r}
+#| code-fold: true
+#| code-summary: "Packages and helpers"
+library(torch)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+f2 <- function(x) sprintf("%.2f", x)
+f3 <- function(x) sprintf("%.3f", x)
+```
+
+## A neural network is a regression with an unusual formula
+
+The network has one input, one hidden neuron with a `tanh` activation, and one output. Written as a formula, it is
+
+$$
+\hat y = b_0 + b_1 \tanh(b_2 + b_3 x).
+$$
+
+That's four numbers to learn. $b_3$ and $b_2$ are the weight and bias going into the neuron, and $b_1$ and $b_0$ are the weight and bias coming out. A statistician would call this a nonlinear regression. A deep learning library calls it two `nn_linear` layers with an activation between them. It is the same model.
+
+To know what the right answer is, I simulate the data from that exact formula, with $b_0 = 4$, $b_1 = 3$, $b_2 = -1$, $b_3 = 1$ and a little noise:
+
+```{r}
+set.seed(1)
+df <- tibble(
+  x = rnorm(500),
+  y = 4 + 3 * tanh(-1 + 1 * x) + rnorm(500, sd = 0.25)
+)
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the data"
+#| fig-width: 7
+#| fig-height: 3.6
+#| fig-cap: "500 simulated points. The S shape is the tanh; it rises from about 1 to about 7."
+ggplot(df, aes(x, y)) +
+  geom_point(alpha = 0.5, colour = "grey40") +
+  theme_minimal()
+```
+
+## Fitting it once with torch
+
+Here is the network in `{torch}`. `lin1` holds $b_3$ and $b_2$, and `lin2` holds $b_1$ and $b_0$. The fit runs gradient descent with the Adam optimizer on the mean squared error.
+
+```{r}
+sim_nn <- nn_module(
+  "simNN",
+  initialize = function() {
+    self$lin1 <- nn_linear(1, 1)
+    self$lin2 <- nn_linear(1, 1)
+  },
+  forward = function(x) {
+    x |> self$lin1() |> torch_tanh() |> self$lin2()
+  }
+)
+
+fit <- function(data, steps = 1000) {
+  model <- sim_nn()
+  opt <- optim_adam(model$parameters, lr = 0.1)
+  loss_fn <- nn_mse_loss()
+  x <- torch_tensor(data$x)$unsqueeze(2)
+  y <- torch_tensor(data$y)$unsqueeze(2)
+  for (step in 1:steps) {
+    opt$zero_grad()
+    loss <- loss_fn(model(x), y)
+    loss$backward()
+    opt$step()
+  }
+  model
+}
+
+weights <- function(model) {
+  p <- sapply(model$parameters, as.numeric)
+  c(b0 = p[["lin2.bias"]], b1 = p[["lin2.weight"]], b2 = p[["lin1.bias"]], b3 = p[["lin1.weight"]])
+}
+
+torch_manual_seed(1)
+one <- fit(df)
+w_one <- weights(one)
+round(w_one, 3)
+```
+
+```{r}
+#| include: false
+grid <- tibble(x = seq(min(df$x), max(df$x), length.out = 200))
+```
+
+Look at $b_1$. I put **+3** into the simulation, and the network gave back **`r f3(w_one[["b1"]])`**. $b_2$ and $b_3$ came back with the wrong sign too. Yet the fit is right on the data:
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the fitted curve"
+#| fig-width: 7
+#| fig-height: 3.6
+#| fig-cap: "The fitted network (purple) on the 500 points. Its b1 is negative; the curve is still the S shape that generated the data."
+pred <- as.numeric(one(torch_tensor(grid$x)$unsqueeze(2)))
+ggplot(df, aes(x, y)) +
+  geom_point(alpha = 0.5, colour = "grey40") +
+  geom_line(data = grid, aes(y = pred), colour = "purple", linewidth = 1.5) +
+  theme_minimal()
+```
+
+So the network is not wrong. To see what is going on, one fit isn't enough. I need many.
+
+## Fitting it 1,000 times
+
+The **bootstrap** is the cheapest way I know to see how much an estimate moves. Draw 500 rows from the data *with replacement*, so some rows show up twice and some not at all, then refit. Do that 1,000 times. Each refit is a plausible version of "the same study, run again", and the spread of the 1,000 estimates stands in for the sampling spread that the textbook formulas describe.
+
+With `{rsample}` and `{furrr}` that's a few lines. The fits run in parallel, and each one starts from its own torch seed, because `set.seed()` doesn't seed torch:
+
+```{r}
+#| eval: false
+library(rsample)
+library(furrr)
+plan(multisession, workers = 8)
+set.seed(2021)
+boots <- bootstraps(df, times = 1000) |>
+  mutate(
+    seed = row_number(),
+    fit = future_map2(splits, seed, \(s, i) {
+      torch_manual_seed(i)
+      weights(fit(analysis(s)))
+    }, .options = furrr_options(seed = TRUE, packages = "torch"))
+  ) |>
+  unnest_wider(fit)
+```
+
+That takes several minutes, so the post reads the results from a file. The script that wrote it, [`_boot.R`](https://github.com/Athospd/athosdamiani/blob/main/posts/2026-12-13-one-neuron-two-answers/_boot.R), runs this same code and also keeps each fit's starting weights and its final error.
+
+```{r}
+boot_all <- readRDS("_boot.rds")
+boot <- filter(boot_all, steps == 1000)
+nrow(boot)
+```
+
+```{r}
+#| include: false
+long <- boot |> pivot_longer(c(b0, b1, b2, b3), names_to = "parameter", values_to = "estimate")
+n_pos <- sum(boot$b1 > 0)
+n_neg <- sum(boot$b1 < 0)
+truth <- c(b0 = 4, b1 = 3, b2 = -1, b3 = 1)
+```
+
+Here is every estimate, one panel per weight:
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the 1,000 estimates"
+#| fig-width: 9
+#| fig-height: 5
+#| fig-cap: "1,000 bootstrap fits. b0 has one hill. b1, b2 and b3 each have two, mirrored around zero. The dashed lines are the true values and their negatives."
+marks <- tibble(parameter = names(truth), v = truth) |>
+  bind_rows(tibble(parameter = c("b1", "b2", "b3"), v = -truth[c("b1", "b2", "b3")]))
+ggplot(long, aes(estimate)) +
+  geom_histogram(bins = 80, fill = "#7048e8") +
+  geom_vline(data = marks, aes(xintercept = v), linetype = "dashed", colour = "grey50") +
+  facet_wrap(~parameter, scales = "free") +
+  theme_minimal()
+```
+
+The intercept $b_0$ behaves like a regression coefficient should: one bell, centred near 4. The other three don't. Each has two hills, one near the true value and one near its negative. `r n_pos` fits landed on $b_1 \approx +3$ and `r n_neg` on $b_1 \approx -3$. A textbook standard error for $b_1$ would describe a single bell. There is no single bell here, and the average of the 1,000 values of $b_1$ is `r f2(mean(boot$b1))`, a value that none of the fits actually had.
+
+## The mirror
+
+The two hills are not two different answers. They are the same answer written two ways. `tanh` is an odd function, $\tanh(-u) = -\tanh(u)$, so
+
+$$
+b_1 \tanh(b_2 + b_3 x) = (-b_1) \tanh(-b_2 - b_3 x).
+$$
+
+Flip the sign of $b_1$, $b_2$ and $b_3$ together and the network computes exactly the same curve. Every good fit has a twin on the other side of zero, and the loss can't tell them apart. Statisticians call this a model that is **not identifiable**: different parameter values give the same distribution of the data, so the data can't pick one.
+
+Plotting the weights in pairs shows the twins. The points sit in two clusters, and each cluster is the other one flipped through the origin:
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the weights in pairs"
+#| fig-width: 9
+#| fig-height: 3.4
+#| fig-cap: "The same 1,000 fits, two weights at a time, coloured by the sign of b1. Each cluster is the other one reflected through zero; b0 doesn't move."
+boot <- mutate(boot, mode = if_else(b1 > 0, "b1 > 0", "b1 < 0"))
+pair_plot <- function(a, b) {
+  ggplot(boot, aes(.data[[a]], .data[[b]], colour = mode)) +
+    geom_point(alpha = 0.4, size = 1) +
+    scale_colour_manual(values = c("b1 > 0" = "#7048e8", "b1 < 0" = "#e8590c")) +
+    theme_minimal() +
+    theme(legend.position = "none")
+}
+pair_plot("b3", "b1") + pair_plot("b2", "b1") + pair_plot("b1", "b0")
+```
+
+Which twin does a fit end up with? torch starts each `nn_linear` weight at a random value between −1 and 1, so every fit begins somewhere different. The table counts the fits by the sign of their starting $b_1$ and their final $b_1$:
+
+```{r}
+boot |> count(start = if_else(start_b1 > 0, "starts b1 > 0", "starts b1 < 0"), mode) |>
+  pivot_wider(names_from = mode, values_from = n, values_fill = 0)
+```
+
+```{r}
+#| include: false
+agree <- mean(sign(boot$start_b1) == sign(boot$b1))
+```
+
+`r scales::percent(agree, 0.1)` of the fits end with $b_1$ on the same side it started. That is a strong pull, not a rule, because the other weights start at random too. So the "answer" a neural network gives for its weights depends on the random numbers it started from, not only on the data.
+
+## The predictions don't care
+
+If the weights flip, do the predictions wobble? Each fit's curve can be rebuilt from its four weights with the formula, without torch:
+
+```{r}
+curves <- boot |>
+  select(id, mode, b0, b1, b2, b3) |>
+  cross_join(grid) |>
+  mutate(yhat = b0 + b1 * tanh(b2 + b3 * x))
+```
+
+```{r}
+#| include: false
+gap <- curves |>
+  summarise(m = mean(yhat), .by = c(x, mode)) |>
+  pivot_wider(names_from = mode, values_from = m) |>
+  summarise(max_gap = max(abs(`b1 > 0` - `b1 < 0`)))
+spread <- curves |> summarise(s = sd(yhat), .by = x) |> summarise(max_sd = max(s))
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the 1,000 curves"
+#| fig-width: 9
+#| fig-height: 3.6
+#| fig-cap: "Left: b1 for each fit, two clusters. Right: the curve of each fit, coloured the same way. The two colours lie on top of each other."
+p_w <- ggplot(boot, aes(b1, fill = mode)) +
+  geom_histogram(bins = 80) +
+  scale_fill_manual(values = c("b1 > 0" = "#7048e8", "b1 < 0" = "#e8590c")) +
+  labs(title = "the weights: two answers") +
+  theme_minimal() + theme(legend.position = "top")
+p_c <- ggplot(curves, aes(x, yhat, group = id, colour = mode)) +
+  geom_line(alpha = 0.03) +
+  scale_colour_manual(values = c("b1 > 0" = "#7048e8", "b1 < 0" = "#e8590c")) +
+  labs(title = "the curves: one answer", y = "prediction") +
+  theme_minimal() + theme(legend.position = "none")
+p_w + p_c
+```
+
+Averaged within each group, the two sets of curves differ by at most `r f3(gap$max_gap)` anywhere on the range of $x$. The whole band of 1,000 curves has a standard deviation of at most `r f3(spread$max_sd)`, which is small next to the noise in the data (0.25). The weights have two answers. The function has one.
+
+## Fold the mirror and the textbook comes back
+
+The non-identifiability here is mild: there are exactly two copies of every solution. I can pick one copy by a rule, say "$b_1$ must be positive", and flip every fit that broke the rule. After that, each weight should behave like an ordinary regression coefficient.
+
+```{r}
+folded <- boot |>
+  mutate(s = sign(b1), b1 = s * b1, b2 = s * b2, b3 = s * b3)
+```
+
+To compare against the textbook, I also fit the same formula with base R's `nls()`, which reports the classical asymptotic standard errors:
+
+```{r}
+nls_fit <- nls(y ~ b0 + b1 * tanh(b2 + b3 * x), data = df,
+               start = list(b0 = 3, b1 = 2, b2 = 0, b3 = 0.5))
+nls_tab <- summary(nls_fit)$coefficients
+nls_tab[, 1:2]
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Compare the folded bootstrap with nls"
+cmp <- folded |>
+  pivot_longer(c(b0, b1, b2, b3), names_to = "parameter", values_to = "estimate") |>
+  summarise(boot_mean = mean(estimate), boot_sd = sd(estimate), .by = parameter) |>
+  mutate(
+    true = truth[parameter],
+    nls_estimate = nls_tab[parameter, "Estimate"],
+    nls_se = nls_tab[parameter, "Std. Error"]
+  )
+knitr::kable(cmp, digits = 3,
+             col.names = c("weight", "bootstrap mean", "bootstrap SD", "true value", "nls estimate", "nls SE"))
+```
+
+```{r}
+#| include: false
+set.seed(2021)
+nls_by_resample <- rsample::bootstraps(df, times = 1000) |>
+  mutate(n = purrr::map(splits, \(s) coef(nls(y ~ b0 + b1 * tanh(b2 + b3 * x), data = rsample::analysis(s),
+                                              start = list(b0 = 4, b1 = 3, b2 = -1, b3 = 1))))) |>
+  select(id, n) |> unnest_wider(n) |>
+  inner_join(select(folded, id, b0, b1, b2, b3), by = "id", suffix = c("_n", "_t")) |>
+  transmute(b0 = b0_n - b0_t, b1 = b1_n - b1_t, b2 = b2_n - b2_t, b3 = b3_n - b3_t)
+stopifnot(nrow(nls_by_resample) == 1000)
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Plot the folded estimates against the textbook bell"
+#| fig-width: 9
+#| fig-height: 5
+#| fig-cap: "The 1,000 fits after flipping every fit with b1 < 0. Each weight now has one hill. The black line is the normal curve that nls predicts from its estimate and standard error."
+folded_long <- folded |> pivot_longer(c(b0, b1, b2, b3), names_to = "parameter", values_to = "estimate")
+bells <- cmp |>
+  reframe(estimate = seq(nls_estimate - 4 * nls_se, nls_estimate + 4 * nls_se, length.out = 200),
+          density = dnorm(estimate, nls_estimate, nls_se), .by = parameter)
+ggplot(folded_long, aes(estimate)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 50, fill = "#7048e8", alpha = 0.7) +
+  geom_line(data = bells, aes(y = density), linewidth = 0.8) +
+  facet_wrap(~parameter, scales = "free") +
+  theme_minimal()
+```
+
+Each weight now has one hill, centred on the `nls()` estimate to the third decimal. The bootstrap spread and the `nls()` standard error agree to within 0.01. For $b_2$ and $b_3$ they match almost exactly, and for $b_0$ and $b_1$ the bootstrap is 10 to 16% narrower. That gap isn't torch: refitting each of the 1,000 resamples with `nls()` gives the same weights to within 0.005. It's the bootstrap and the large-sample formula disagreeing a little at 500 points, which is normal for two approximations. The asymptotic results hold. They hold for the folded weights, though, not for the raw weights a training loop gives you.
+
+## When the optimizer stops early
+
+My 2021 script trained for 250 steps, not 1,000. Rerunning it for this post showed the problem: the folded averages came out below the `nls()` estimates, and the bootstrap spread was wider than `nls()` said it should be. `_boot.R` reruns the bootstrap at both lengths, with the same resamples and the same seeds:
+
+```{r}
+#| code-fold: true
+#| code-summary: "Compare 250 and 1,000 steps"
+early <- boot_all |>
+  mutate(s = sign(b1), b1 = s * b1, b2 = s * b2, b3 = s * b3) |>
+  pivot_longer(c(b0, b1, b2, b3), names_to = "parameter", values_to = "estimate") |>
+  summarise(mean = mean(estimate), sd = sd(estimate), mse = mean(mse), .by = c(steps, parameter)) |>
+  pivot_wider(names_from = steps, values_from = c(mean, sd, mse)) |>
+  mutate(nls_estimate = nls_tab[parameter, "Estimate"], nls_se = nls_tab[parameter, "Std. Error"]) |>
+  select(parameter, mean_250, mean_1000, nls_estimate, sd_250, sd_1000, nls_se)
+knitr::kable(early, digits = 3,
+             col.names = c("weight", "mean, 250 steps", "mean, 1,000 steps", "nls estimate",
+                           "SD, 250 steps", "SD, 1,000 steps", "nls SE"))
+```
+
+```{r}
+#| include: false
+e <- function(col, p) early[[col]][early$parameter == p]
+```
+
+At 250 steps the average $b_1$ is `r f2(e("mean_250", "b1"))` instead of `r f2(e("mean_1000", "b1"))`, and its SD is `r f3(e("sd_250", "b1"))` instead of `r f3(e("sd_1000", "b1"))`. Nothing crashed and the curves looked fine. The bootstrap measures everything in the pipeline, including an optimizer that hasn't finished. Here it caught that.
+
+```{r}
+#| include: false
+stopifnot(
+  abs(w_one[["b1"]] - (-3.021)) < 0.01,                 # the single fit is the mirrored twin
+  abs(w_one[["b0"]] - 4.002) < 0.01,
+  nrow(boot) == 1000,
+  n_pos > 400, n_neg > 400,                            # both hills are big
+  abs(mean(boot$b1)) < 0.5,                            # the raw average is near zero
+  agree > 0.8,
+  all(abs(as.matrix(select(boot, starts_with("start_")))) <= 1),  # torch init is U(-1, 1)
+  max(abs(nls_by_resample)) < 0.005,                 # torch = nls on every resample
+  gap$max_gap < 0.02,
+  spread$max_sd < 0.1,
+  all(abs(cmp$boot_mean - cmp$nls_estimate) < 0.02),   # folded bootstrap matches nls
+  all(abs(cmp$boot_sd - cmp$nls_se) < 0.01),
+  all(cmp$boot_sd / cmp$nls_se > 0.83),             # "10 to 16% narrower" at most
+  e("sd_250", "b1") > e("sd_1000", "b1") * 1.2,       # 250 steps inflates the spread
+  e("mean_1000", "b1") - e("mean_250", "b1") > 0.05
+)
+```
+
+## What I take from it
+
+- **A neural network is a statistical model.** This one is a nonlinear regression that you can write on one line. Bigger networks are longer formulas, not a different kind of object.
+- **Don't read meaning into individual weights.** Even with four weights there are two equally good answers. With more hidden neurons there are many more: swap two neurons and their weights and the network computes the same thing, and each neuron can also flip sign the way this one did.
+- **Predictions are the thing you can trust and test.** The 1,000 curves agree where the 1,000 weight vectors don't.
+- **The bootstrap is a microscope.** Refit on resampled data and look at what moves. It found the mirror, and it found that my optimizer stopped too early, two things a single fit hid.
+- **Fix the symmetry and the classical theory comes back.** Once each fit is folded onto $b_1 > 0$, the bootstrap and the `nls()` standard errors agree.
+
+The original script is [the gist](https://gist.github.com/Athospd/6979801242fe99e443ea2c18b0141c12). The code in this post differs from it in three ways: 1,000 training steps instead of 250, a torch seed per fit so the results can be reproduced, and no padding rows in the plots.

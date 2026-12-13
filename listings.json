@@ -1,7 +1,8 @@
 [
   {
-    "listing": "/index.html",
+    "listing": "/blog.html",
     "items": [
+      "/posts/2026-12-13-one-neuron-two-answers/index.html",
       "/posts/2026-12-11-survival-trees-vs-classifier/index.html",
       "/posts/2026-12-08-disease-survival-analysis/index.html",
       "/posts/2026-12-07-hidden-markov-stockouts/index.html",
@@ -36,8 +37,9 @@
     ]
   },
   {
-    "listing": "/blog.html",
+    "listing": "/index.html",
     "items": [
+      "/posts/2026-12-13-one-neuron-two-answers/index.html",
       "/posts/2026-12-11-survival-trees-vs-classifier/index.html",
       "/posts/2026-12-08-disease-survival-analysis/index.html",
       "/posts/2026-12-07-hidden-markov-stockouts/index.html",

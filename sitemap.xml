@@ -2,142 +2,146 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.634Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.929Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.630Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.926Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.629Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.924Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2021-02-04-simple-audio-classification-with-torch/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.628Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.922Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2021-01-08-tabulizer/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.626Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.921Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2020-06-09-bechdel/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.624Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.919Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2018-05-22-arvore-e-multicolinearidade/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.616Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.909Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2017-08-19-r-telegram-bitcoin/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.613Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.906Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2017-07-06-tidywoe/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.612Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.905Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2017-03-27-lollapalooza-sp-2017-segundo-spotify/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.612Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.905Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/resume.html</loc>
-    <lastmod>2026-12-12T22:07:35.651Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.951Z</lastmod>
   </url>
   <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.651Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.648Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.644Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.638Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-22-targetsboard-v0-1-0/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.635Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.631Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.612Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/blog.html</loc>
-    <lastmod>2026-12-12T22:07:35.610Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.629Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.634Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.637Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.640Z</lastmod>
-  </url>
-  <url>
-    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.647Z</lastmod>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-13-one-neuron-two-answers/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.951Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2026-12-08-disease-survival-analysis/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.649Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.948Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-06-credit-policy-matrix-vs-score/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.944Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-2-one-tree/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.938Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-01-pdp-ice-plots/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.933Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.931Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.924Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/blog.html</loc>
+    <lastmod>2026-12-13T09:12:55.903Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.904Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.927Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-11-22-targetsboard-v0-1-0/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.932Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-1-sum-of-trees/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.935Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-03-xgboost-by-hand-3-math-and-classification/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.942Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-07-hidden-markov-stockouts/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.946Z</lastmod>
+  </url>
+  <url>
+    <loc>https://athospd.github.io/athosdamiani/posts/2026-12-11-survival-trees-vs-classifier/index.html</loc>
+    <lastmod>2026-12-13T09:12:55.950Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/projects.html</loc>
-    <lastmod>2026-12-12T22:07:35.651Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.951Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2017-02-21-top10-pacotes-para-data-science/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.612Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.904Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2017-06-24-componentes-principais-intuicao/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.612Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.905Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2017-07-29-segundo-menor-dl/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.613Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.905Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2018-03-29-guess-the-correlation/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.616Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.909Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2018-08-09-desafio-recuperacao-imagem/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.616Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.909Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2020-08-29-xgboost-sql/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.624Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.919Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.628Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.923Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-fourier-transform-gif/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.630Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.926Z</lastmod>
   </url>
   <url>
     <loc>https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/index.html</loc>
-    <lastmod>2026-12-12T22:07:35.634Z</lastmod>
+    <lastmod>2026-12-13T09:12:55.929Z</lastmod>
   </url>
 </urlset>

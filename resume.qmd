@@ -3,7 +3,7 @@ title: "Resume"
 description: "Data Scientist · Statistics · ML · Python · R · SQL · Spark · Databricks"
 ---
 
-**Data scientist** with 13+ years working with data in finance, regulation and fraud prevention. Statistics background, with data engineering experience: I build models and the pipelines and data products around them, using Python, R, SQL, Spark and Databricks. Contact: [athos.damiani@gmail.com](mailto:athos.damiani@gmail.com) · [LinkedIn](https://www.linkedin.com/in/athosdamiani) · [GitHub](https://github.com/athospd)
+**Data scientist and machine learning engineer** with 13 years working with data in finance, regulation, health insurance and fraud prevention. Statistics background, with data engineering experience: I build models and the pipelines and data products around them, using Python, R, SQL, Spark and Databricks. Contact: [athos.damiani@gmail.com](mailto:athos.damiani@gmail.com) · [LinkedIn](https://www.linkedin.com/in/athosdamiani) · [GitHub](https://github.com/athospd)
 
 ::: {.cta}
 [<i class="bi bi-download"></i> Download CV (PDF)](files/Athos_Damiani_CV.pdf){.btn .btn-primary .btn-download download="Athos_Damiani_CV.pdf"}
@@ -12,24 +12,24 @@ description: "Data Scientist · Statistics · ML · Python · R · SQL · Spark 
 ## Experience
 
 ::: {.job}
-### Data Scientist (Data Science Developer) — Halo
+### Data Scientist (Data Products Developer) — Halo
 [Aug 2025 – present · US-based, Remote]{.when}
 
-- Delivered claims prediction through an enterprise R/Shiny dashboard, letting teams run scenario analyses and cutting the planning and optimization workflow by 50%.
-- Built two R/Shiny dashboards for research teams, reducing manual reporting from days to minutes and supporting health insurance simulations.
+- Delivered claims prediction through an enterprise R/Shiny dashboard and a Python FastAPI, letting teams run scenario analyses and cutting the planning and optimization workflow by 50%.
+- Fit specialized LightGBM models and serve them through a Python FastAPI behind two R/Shiny dashboards for research teams, cutting reporting from days to minutes in health insurance simulations.
 - Implemented automated testing and CI/CD pipelines, moving releases from quarterly to monthly with near-zero failures.
 - Partnered with US-based stakeholders to define requirements, translating clinical workflows into automated R/Shiny solutions.
-- *R, Shiny, SQL, MongoDB, Posit Connect, HTML, CSS, JavaScript, GitHub, Docker, Bash*
+- *R, Python, Shiny, SQL, MongoDB, Posit Connect, HTML, CSS, JavaScript, GitHub, Docker, Bash*
 :::
 
 ::: {.job}
 ### Machine Learning Engineer — Serasa Experian
 [Aug 2024 – Aug 2025 · Brazil · Credit bureau]{.when}
 
-- Replaced logistic regression with a random forest in the main baseline model, raising its KS from 30% to 40%, with SHAP-based explanations for model governance.
-- Led ML engineering integration across the credit-risk team, cutting model deployment time by 90% (from 6 months to 20 days) with MLflow and Databricks.
-- Built an automated model validation tool in Python, reducing validation from 3 days to 15 minutes.
-- *Python, SQL, MLflow, dbt, Spark, PySpark, Databricks, Delta Tables*
+- Built and deployed a Python random forest credit-risk model on PySpark/Databricks, raising KS from 30% to 40% over the logistic regression baseline, with SHAP-based explanations for model governance.
+- Created a cookiecutter blueprint for end-to-end MLOps on Databricks, based on Databricks' official mlops-stacks: PySpark and Delta Lake pipelines, Unity Catalog governance, Feature Store, MLflow tracking and Model Serving, standardized across the credit-risk team. It cut model deployment time by 90% (from 6 months to 20 days).
+- Automated model validation in Python on Databricks Workflows, reducing validation from 3 days to 15 minutes.
+- *Python, PySpark, Databricks (Workflows, Delta Lake, Unity Catalog, Feature Store, Model Serving), MLflow, SQL, dbt*
 :::
 
 ::: {.job}
@@ -100,7 +100,7 @@ description: "Data Scientist · Statistics · ML · Python · R · SQL · Spark 
 | Area | Tools |
 |---|---|
 | Languages | Python, R, SQL, Scala, JavaScript |
-| ML & MLOps | MLflow, scikit-learn, XGBoost, LightGBM, tidymodels, PyTorch |
+| ML & MLOps | MLflow, Databricks (Model Serving, Feature Store, Unity Catalog), Delta Lake, deep learning, scikit-learn, XGBoost, LightGBM, tidymodels, PyTorch |
 | Data engineering | Spark, PySpark, Databricks, Airflow, dbt |
 | Cloud & DevOps | AWS, Azure, GitHub, CI/CD, Docker |
 | Applications | Shiny, Bash, HTML, CSS |
@@ -120,5 +120,6 @@ Portuguese (native) · English (fluent, IELTS C1) · Spanish (basic)
 
 ## Publications
 
+- Damiani (2026). *Pipeline-Driven Analysis in the AI Era: with applications in R*. [Online book](https://athospd.github.io/pipeline-driven-analysis/)
 - ABJ & CNJ (2015). *Time of the processes related to adoption in Brazil* (in Portuguese). [Report](https://www.cnj.jus.br/files/conteudo/destaques/arquivo/2015/07/8aab4515becd037933960ba8e91e1efc.pdf)
 - ABJ (2014). *The value of the cause and the value granted by moral damages in Special Civil Courts* (in Portuguese).

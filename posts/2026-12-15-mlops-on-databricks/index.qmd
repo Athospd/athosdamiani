@@ -27,17 +27,9 @@ Everything runs on Databricks Free Edition, with one catalog per environment: `c
 
 The road: ingest the data, check it, turn it into features, train and track models, register the best one, promote it, serve it, watch it. Monitoring feeds back into training, so it's a loop, not a line.
 
-In the repo, the road is two Lakeflow Jobs declared in `databricks.yml`, a Databricks Asset Bundle. The training job runs weekly:
+In the repo, the road is two Lakeflow Jobs declared in `databricks.yml`, a Databricks Asset Bundle: a weekly job that trains, and a daily job that scores.
 
-```
-ingest -> check_silver -> features -> check_gold -> train -> validate -> serve -> load_test
-```
-
-The daily job reuses the first four tasks and then scores and monitors:
-
-```
-ingest -> check_silver -> features -> check_gold -> score -> monitor
-```
+![](map_jobs.png){fig-alt="Diagram of the two jobs in databricks.yml. Both start with ingest, check_silver, features and check_gold. The weekly churn_pipeline job (Sunday 03:00 UTC) continues with train, validate, serve and load_test; the daily churn_daily job (02:00 UTC) continues with score and monitor. Each task runs one file in src/."}
 
 Each task is a plain Python file. This is how the bundle chains two of them:
 
@@ -50,7 +42,13 @@ Each task is a plain Python file. This is how the bundle chains two of them:
     parameters: ["${var.catalog}"]
 ```
 
-The catalog is a variable, and the bundle's targets (`dev`, `staging`, `prod`) set it. The same files run in every environment. The schedules ship paused, because the Free Edition quota is small.
+A few details do the work:
+
+- `depends_on` sets the order. A task starts only when the one before it succeeded, so a failed check stops everything after it.
+- Both jobs start with the same four tasks. The daily job doesn't wait for the weekly one: it ingests, checks and rebuilds the features itself, so the morning scores include yesterday's files.
+- `environment_key: default` points to a serverless environment declared once per job, with its pip packages (`databricks-feature-engineering`, `lightgbm`, `mlflow>=3`, `optuna`...). There is no cluster to configure: Free Edition is serverless only.
+- The catalog is a variable, and the bundle's targets (`dev`, `staging`, `prod`) set it. The same files run in every environment, each on its own catalog.
+- The schedules are variables too, and they ship paused, because the Free Edition quota is small.
 
 ## Data in, and making bad data fail
 
@@ -102,7 +100,7 @@ future = spark.sql(f"SELECT count_if(invoice_ts > current_timestamp()) "
 check(f"no invoices dated in the future ({future})", future == 0)
 ```
 
-One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.
+The previous count comes from `silver.load_counts`, a small table the check appends to after every successful run. A second check after the features makes sure the gold table has exactly one row per customer and snapshot. One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.
 
 The chapter also covers what the repo doesn't build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).
 
@@ -123,7 +121,30 @@ fe.create_table(
     description="Customer purchase behaviour at monthly snapshots (Online Retail II).")
 ```
 
-Databricks records that key but doesn't enforce it, which is why the gold check fails the job if a customer appears twice on the same date.
+Databricks records that key but doesn't enforce it, which is why the gold check fails the job if a customer appears twice on the same date. The first run creates the table; later runs write to it with `mode="merge"`, so a recomputed snapshot replaces its rows instead of adding new ones.
+
+The definitions themselves live in `src/churn_sql.py`, as three SQL queries over `silver.invoice_lines`:
+
+- **Snapshots:** the first day of every month, starting three months after the first invoice, so the first snapshot already has some history behind it.
+- **Features:** for each snapshot, the customer's invoices in the 365 days strictly before it. Returns don't count as orders: they're left out of recency, orders and spend, and counted on their own as the share of returned lines. A customer with no real order in that year gets no row.
+- **Labels:** churn is 1 when the customer places no order in the 90 days starting on the snapshot date. Only snapshots whose 90 days are fully inside the data get a label.
+
+The point-in-time rule is one line of the join:
+
+```sql
+FROM {snapshots} s
+JOIN {lines} l
+  ON l.invoice_ts < s.snapshot_date AND l.invoice_ts >= s.snapshot_date - INTERVAL 365 DAYS
+```
+
+The strict `<` means nothing from the snapshot day or after can reach a feature. The SQL sits in its own file, apart from the job scripts, so `tests/test_churn_sql.py` can run it on a local Spark session with a few hand-made rows:
+
+```python
+def test_features_ignore_the_future(spark):
+    feats, _ = run(spark, [line("A", "2011-05-01", 1), line("B", "2011-06-15", 1, amount=999.0), END])
+    assert feats[1].recency_days == 31
+    assert feats[1].orders_365d == 1 and feats[1].spend_365d == 10.0  # June order is after the snapshot
+```
 
 The time series column is what makes the training set honest. A point-in-time lookup only uses what was known on each snapshot date. Here is one real customer from `churn_dev.gold.customer_features`:
 
@@ -134,7 +155,11 @@ The time series column is what makes the training set honest. A point-in-time lo
 | 2011-03-01 | 102 | 0 | 284.5 | 0 |
 | 2011-04-01 | 9 | 1 | 311.9 | 0 |
 
-On March 1 this customer had gone 102 days without an order, yet the label is 0: they ordered again on March 23. The features look back and the label looks forward. A join that ignored time would let April's order leak into March's features.
+On March 1 this customer had gone 102 days without an order, yet the label is 0: they ordered again on March 23. The features look back and the label looks forward. A join that ignored time would let April's order leak into March's features. Here is the March 1 row on the customer's real order history:
+
+![](features_timeline.png){fig-alt="Timeline of customer 12399's orders from 2010 to 2011 with the snapshot of 2011-03-01 marked. The 365 days before it hold 3 orders; the last 90 days hold none; the last order was 102 days before (2010-11-19). In the 90 days after the snapshot there is an order on 2011-03-23, so churn is 0. Below, the resulting row: recency_days 102, orders_90d 0, orders_365d 3, avg_basket_365d 284.55, tenure_days 361, churn 0."}
+
+To draw it, I reran the same SQL locally with DuckDB on the daily files uploaded to dev. It reproduces the Databricks table: this customer's rows, and the training and validation row counts below.
 
 I built a feature table, the older of the two options. The [Databricks docs](https://docs.databricks.com/aws/en/machine-learning/feature-store/) now recommend Feature Views for new use cases, where you declare the feature and Databricks computes and publishes it.
 
@@ -155,7 +180,26 @@ training_set = fe.create_training_set(
     label="churn")
 ```
 
-The split is by time: train on the older months, validate on the last three. The training set is small enough for pandas, so the heavy work stays in Spark and only the result is converted. Optuna runs 30 trials of LightGBM, each logged as a child run in MLflow. The winner is refit and logged with `fe.log_model`, so the model carries its feature lookups and can fetch its own features at scoring time. It is registered in Unity Catalog with the `challenger` alias.
+`load_df()` runs that join in Spark. The result, about 60,000 rows, is small enough for pandas, so only that is converted.
+
+![](train_split.png){fig-alt="Bar chart of labelled rows per monthly snapshot, from 2010-03 to 2011-07, growing from about 1,700 to about 4,300. The first 14 months (47,343 rows) are training; the last 3 (12,996 rows, 62% churn) are validation. Below, the steps: 30 Optuna trials, each an MLflow child run; refit the best (validation AUC 0.803, recency alone 0.744); fe.log_model with the feature lookups; registered in Unity Catalog with the alias challenger."}
+
+The split is by time: train on the older months, validate on the last three.
+
+```python
+months = sorted(df.snapshot_date.unique())
+valid_from = months[-3]
+train, valid = df[df.snapshot_date < valid_from], df[df.snapshot_date >= valid_from]
+```
+
+A random split would put the same customer's neighbouring months, which share most of their history, on both sides, and the validation score would look better than it is. A time split asks the question production asks: trained on the past, how well does it do on the months after?
+
+The rest of `train.py`:
+
+- **Tuning:** Optuna runs 30 trials of LightGBM (trees, learning rate, leaves, minimum leaf size, row and column sampling). Each trial is a child run in MLflow with its parameters and validation AUC, under one parent run.
+- **A baseline on the same rows:** the AUC of recency alone, logged next to the model's, so every run shows what the model adds over the simplest rule.
+- **The logged model returns a probability:** a small `mlflow.pyfunc` wrapper calls `predict_proba` and keeps the positive class, so nobody downstream gets a 0/1 with a threshold baked in.
+- **Registration:** the refit winner is logged with `fe.log_model`, so the model carries its feature lookups and can fetch its own features at scoring time. It's registered in Unity Catalog, and the script finds the new version by its run ID and gives it the `challenger` alias.
 
 Validation AUC on the last three labelled months, from the dev experiment (queried 2026-12-11):
 
@@ -175,7 +219,24 @@ The model returns a probability, not a decision. Where to cut is a business ques
 
 Everything downstream asks the registry for the `champion` alias, never for a version number. Promoting is moving the alias, and rolling back is moving it back.
 
-`src/validate.py` scores the challenger and the champion on the same rows (the last three labelled months) through `score_batch`, the same path as batch scoring, and checks that every prediction is a probability. The decision itself is a ten-line file, `src/gate.py`:
+![](gate_flow.png){fig-alt="Diagram of the promotion gate. The last 3 labelled months of churn_labels are scored by both the challenger and the champion with score_batch. A sanity check fails the task unless every row gets a probability. Then decide() in gate.py: with no champion yet, the challenger must beat the recency-alone AUC; otherwise its AUC must be at least the champion's minus 0.005. If yes, the champion alias moves to the challenger's version; if not, the old champion keeps serving."}
+
+`src/validate.py` scores the challenger and the champion on the same rows (the last three labelled months) through `score_batch`, the same path as batch scoring:
+
+```python
+def score(alias):
+    s = fe.score_batch(model_uri=f"models:/{MODEL}@{alias}", df=recent, result_type="double").toPandas()
+    assert s.prediction.notna().all() and s.prediction.between(0, 1).all(), f"{alias}: bad probabilities"
+    return roc_auc_score(s.churn, s.prediction), roc_auc_score(s.churn, s.recency_days)
+```
+
+Three details:
+
+- `models:/<name>@<alias>` loads whatever version the alias points to, so the script never needs a version number.
+- `df=recent` holds only keys and labels. `score_batch` fetches the features through the lookups saved with each model, so both models see exactly the features they were trained with.
+- A model that returns a missing value or anything outside [0, 1] fails the task before any AUC is computed. A broken model never reaches the comparison.
+
+The decision itself is a ten-line file, `src/gate.py`:
 
 ```python
 MAX_AUC_DROP = 0.005
@@ -210,6 +271,15 @@ Databricks recommends promoting code, not models: the same training code moves f
 - run: databricks bundle run churn_daily -t "$TARGET"
 ```
 
+![](cicd_flow.png){fig-alt="Diagram of ci.yml. A pull request runs the test job (Python 3.12, Java 17, local Spark 3.5, pytest), then deploys to staging (bundle validate, bundle deploy, bundle run churn_pipeline, bundle run churn_daily), then always deletes the staging endpoint. A push to main runs the same test job and deploys to prod with the same four commands."}
+
+The details:
+
+- **Tests run real Spark, locally.** The test job installs Java 17 and PySpark 3.5 on the GitHub runner, so the churn SQL is tested by Spark itself, without a Databricks workspace.
+- **One bundle, two targets.** The deploy job runs the same four commands for both triggers; only `TARGET` changes, and with it the catalog. What runs in prod is exactly what passed in staging.
+- **No overlapping deploys.** The workflow has a concurrency group per branch with `cancel-in-progress: false`: a new run waits for the running one, and a deploy is never cancelled halfway.
+- **Cleanup always runs.** After a staging run, the last step deletes the staging endpoint even if something failed (`if: always()`), because Free Edition allows few serving endpoints at once.
+
 GitHub logs in as a service principal, with its client ID and secret stored in GitHub's encrypted secrets, never in the code. The repo has had four pull requests so far. All eight runs end green, but three of them failed on the first attempt and passed when rerun.
 
 One of those failures was the first deploy to prod: the pipeline trained and validated fine, then the `serve` task timed out after five minutes. Nothing broke, because the endpoint is only touched after the model is validated, and the old champion keeps answering until the new one is ready. To undo a bad model, move the alias back and rerun the serve step. To undo bad code, revert the commit.
@@ -225,11 +295,22 @@ scored = FeatureEngineeringClient().score_batch(
     model_uri=f"models:/{MODEL}/{version}", df=keys, result_type="double")
 ```
 
-Each row records the model version that produced it. A rerun deletes that snapshot first, so it never doubles the rows.
+![](serving_paths.png){fig-alt="Diagram of the two ways to use the champion. Batch, every day (score.py): the registry gives the champion's version, only the keys of the latest snapshot are passed, score_batch joins the features as in training, and the rows go to churn_predictions with model_version and scored_at; a rerun deletes that snapshot first. Real time (serve.py): customer_features with change data feed is published to an online store, a Small endpoint that scales to zero serves the champion's version, and a caller sends customer_id and snapshot_date and gets P(churn). Below: load_test.py sends 300 real customer IDs, 4 at a time, and fails if p99 is above 500 ms."}
 
-For real-time answers, `src/serve.py` publishes the feature table to an online store and points a Model Serving endpoint at the champion version. The caller sends a customer ID and an as-of date, and the endpoint fetches the features itself. It scales to zero when idle.
+Each row records the model version that produced it, and the main features next to the probability, which is what the monitor reads later. A rerun deletes that snapshot first, then appends, so it never doubles the rows. The same script backfills: pass a list of dates and it scores those snapshots instead of the latest.
 
-`src/load_test.py` runs right after the endpoint is updated. It sends 300 real customer IDs, 4 at a time, after a few warm-up calls, and fails the task if the 99th percentile is above 500 ms. The dev endpoint, serving version 3:
+For real-time answers, `src/serve.py` publishes the feature table to an online store and points a Model Serving endpoint at the champion version:
+
+```python
+store = fe.get_online_store(name=STORE) or fe.create_online_store(name=STORE, capacity="CU_1")
+spark.sql(f"ALTER TABLE {FEATURES} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
+fe.publish_table(online_store=store, source_table_name=FEATURES,
+                 online_table_name=f"{FEATURES}_online", publish_mode="TRIGGERED")
+```
+
+The change data feed lets each publish copy only what changed, and `TRIGGERED` means it syncs when the job runs, not continuously. Then the endpoint: created the first time, updated after that, always with the version the `champion` alias points to, on a Small size that scales to zero when idle. The caller sends a customer ID and an as-of date, and the endpoint fetches the features itself, through the same lookups the model was trained with.
+
+`src/load_test.py` runs right after the endpoint is updated. It sends 300 real customer IDs, 4 at a time, after a few warm-up calls, and fails the task if the 99th percentile is above 500 ms. The warm-up keeps a cold start (an endpoint waking up from zero) out of the percentiles; the very first request is recorded on its own instead. Every run appends a row to `ml.latency_checks`, so latency has a history per model version. The dev endpoint, serving version 3:
 
 | | latency |
 |---|---:|
@@ -242,7 +323,25 @@ For real-time answers, `src/serve.py` publishes the feature table to an online s
 
 [▶ Chapter 8](https://www.youtube.com/watch?v=MWecQK2ygQQ&t=1646s)
 
-`src/monitor.py` sets up data profiling (formerly Lakehouse Monitoring) on the predictions table, by snapshot month. These are the champion's monthly averages from `churn_dev.gold.churn_predictions`:
+`src/monitor.py` sets up data profiling (formerly Lakehouse Monitoring) on the predictions table, by snapshot month.
+
+![](monitor_flow.png){fig-alt="Diagram of monitor.py. The churn_predictions table, one row per customer and snapshot, feeds a data profiling monitor (time series on snapshot_date, 1-month granularity), created once and refreshed after each scoring run. It writes a _profile_metrics table, a _drift_metrics table and a dashboard. Below, dashed: 90 days after a snapshot, the real outcome is known and can be joined to measure the model in production, which this dataset never reaches. Then: weekly retraining, and a new model goes through the same gate."}
+
+The monitor is created with one call to the data-quality API, through the Databricks SDK's API client:
+
+```python
+w.api_client.do("POST", base, body={
+    "object_type": "table", "object_id": table.table_id,
+    "data_profiling_config": {
+        "output_schema_id": schema.schema_id,
+        "assets_dir": f"/Workspace/Shared/churn-monitoring/{cat}",  # where its dashboard goes
+        "time_series": {"timestamp_column": "snapshot_date", "granularities": ["AGGREGATION_GRANULARITY_1_MONTH"]},
+    }})
+```
+
+The first run creates it, and creating it also runs the first refresh. Every later run of the daily job asks for its status: if it's active, it starts a refresh with the new predictions; if it failed, the task fails, so a broken monitor doesn't go unnoticed. The results land next to the predictions, in `churn_predictions_profile_metrics` and `churn_predictions_drift_metrics`.
+
+These are the champion's monthly averages from `churn_dev.gold.churn_predictions`:
 
 | snapshot | customers | mean P(churn) | days since last order | orders in last 90 days |
 |---|---:|---:|---:|---:|

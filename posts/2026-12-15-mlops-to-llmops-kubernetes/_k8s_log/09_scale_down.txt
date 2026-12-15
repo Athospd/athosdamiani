@@ -1,0 +1,18 @@
+$ kubectl delete deployment load
+deployment.apps "load" deleted from default namespace
+$ kubectl get hpa churn-api --watch
+NAME        REFERENCE              TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+churn-api   Deployment/churn-api   cpu: 303%/60%   2         6         6          4m16s
+churn-api   Deployment/churn-api   cpu: 301%/60%   2         6         6          4m31s
+churn-api   Deployment/churn-api   cpu: 300%/60%   2         6         6          4m46s
+churn-api   Deployment/churn-api   cpu: 251%/60%   2         6         6          5m1s
+churn-api   Deployment/churn-api   cpu: 33%/60%    2         6         6          5m16s
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         6          5m31s
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         6          10m
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         4          10m
+churn-api   Deployment/churn-api   cpu: 3%/60%     2         6         2          10m
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         2          11m
+churn-api   Deployment/churn-api   cpu: 3%/60%     2         6         2          12m
+NAME                         CPU(cores)   MEMORY(bytes)   
+churn-api-598d6f5fd8-knzbk   3m           113Mi           
+churn-api-598d6f5fd8-mp4sb   3m           118Mi           

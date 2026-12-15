@@ -75,7 +75,7 @@ Each post takes one row (or one track) of the map, builds it, and reports what h
 
 The posts, in order:
 
-1. Kubernetes, from a Databricks person's view
+1. [Kubernetes, from a Databricks person's view](../2026-12-15-mlops-to-llmops-kubernetes/)
 2. Terraform: Asset Bundles for the whole cloud
 3. What an engineer needs to know about LLMs: tokens, cost, latency, structured output
 4. Retrieval with a vector database, from ingestion checks to a real answer

@@ -1,0 +1,12 @@
+$ kubectl apply -f k8s/configmap.yaml -f k8s/deployment.yaml -f k8s/service.yaml
+configmap/churn-api created
+deployment.apps/churn-api created
+service/churn-api created
+$ kubectl rollout status deployment/churn-api --timeout=180s
+Waiting for deployment "churn-api" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "churn-api" rollout to finish: 1 of 2 updated replicas are available...
+deployment "churn-api" successfully rolled out
+$ kubectl get pods -o wide
+NAME                         READY   STATUS    RESTARTS   AGE   IP           NODE                  NOMINATED NODE   READINESS GATES
+churn-api-598d6f5fd8-ht552   1/1     Running   0          6s    10.244.0.6   churn-control-plane   <none>           <none>
+churn-api-598d6f5fd8-jkcnk   1/1     Running   0          6s    10.244.0.5   churn-control-plane   <none>           <none>

@@ -1,0 +1,18 @@
+$ kubectl get hpa churn-api --watch
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+churn-api   Deployment/churn-api   cpu: 2%/60%   2         6         2          9s
+churn-api   Deployment/churn-api   cpu: 338%/60%   2         6         2          15s
+churn-api   Deployment/churn-api   cpu: 759%/60%   2         6         4          30s
+churn-api   Deployment/churn-api   cpu: 471%/60%   2         6         6          45s
+churn-api   Deployment/churn-api   cpu: 318%/60%   2         6         6          60s
+churn-api   Deployment/churn-api   cpu: 305%/60%   2         6         6          75s
+churn-api   Deployment/churn-api   cpu: 301%/60%   2         6         6          90s
+churn-api   Deployment/churn-api   cpu: 302%/60%   2         6         6          105s
+churn-api   Deployment/churn-api   cpu: 304%/60%   2         6         6          2m15s
+churn-api   Deployment/churn-api   cpu: 301%/60%   2         6         6          2m30s
+churn-api   Deployment/churn-api   cpu: 305%/60%   2         6         6          2m46s
+churn-api   Deployment/churn-api   cpu: 301%/60%   2         6         6          3m1s
+churn-api   Deployment/churn-api   cpu: 300%/60%   2         6         6          3m16s
+churn-api   Deployment/churn-api   cpu: 301%/60%   2         6         6          3m31s
+churn-api   Deployment/churn-api   cpu: 303%/60%   2         6         6          3m46s
+churn-api   Deployment/churn-api   cpu: 302%/60%   2         6         6          4m1s

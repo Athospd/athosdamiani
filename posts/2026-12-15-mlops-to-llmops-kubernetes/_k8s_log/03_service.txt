@@ -1,0 +1,8 @@
+$ kubectl run curl --restart=Never --image=curlimages/curl:8.17.0 -- sh -c 'for i in $(seq 20); do curl -s churn-api/predict/12399; echo; done'
+$ kubectl logs curl | head -3
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-ht552"}
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-ht552"}
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-jkcnk"}
+$ kubectl logs curl | grep -o '"pod":"[^"]*' | cut -d'"' -f4 | sort | uniq -c
+     11 churn-api-598d6f5fd8-ht552
+      9 churn-api-598d6f5fd8-jkcnk

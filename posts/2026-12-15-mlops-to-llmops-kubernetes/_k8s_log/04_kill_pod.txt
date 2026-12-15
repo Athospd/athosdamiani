@@ -1,0 +1,15 @@
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS    RESTARTS   AGE
+churn-api-598d6f5fd8-ht552   1/1     Running   0          34s
+churn-api-598d6f5fd8-jkcnk   1/1     Running   0          34s
+$ kubectl delete pod churn-api-598d6f5fd8-ht552 --wait=false
+pod "churn-api-598d6f5fd8-ht552" deleted from default namespace
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS              RESTARTS   AGE
+churn-api-598d6f5fd8-ht552   1/1     Terminating         0          35s
+churn-api-598d6f5fd8-jkcnk   1/1     Running             0          35s
+churn-api-598d6f5fd8-t48k6   0/1     ContainerCreating   0          0s
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS    RESTARTS   AGE
+churn-api-598d6f5fd8-jkcnk   1/1     Running   0          41s
+churn-api-598d6f5fd8-t48k6   1/1     Running   0          6s

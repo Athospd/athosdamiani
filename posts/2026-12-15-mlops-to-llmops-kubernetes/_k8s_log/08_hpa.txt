@@ -1,0 +1,7 @@
+$ kubectl apply -f k8s/hpa.yaml
+horizontalpodautoscaler.autoscaling/churn-api created
+$ kubectl get hpa churn-api
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+churn-api   Deployment/churn-api   cpu: 2%/60%   2         6         2          1s
+$ kubectl create deployment load --image=curlimages/curl:8.17.0 --replicas=4 -- sh -c 'while true; do curl -s -o /dev/null churn-api/predict/12399; done'
+deployment.apps/load created

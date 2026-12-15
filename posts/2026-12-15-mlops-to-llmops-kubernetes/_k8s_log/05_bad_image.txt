@@ -1,0 +1,32 @@
+$ kubectl set image deployment/churn-api api=churn-api:0.2.0
+deployment.apps/churn-api image updated
+$ kubectl rollout status deployment/churn-api --timeout=45s
+Waiting for deployment "churn-api" rollout to finish: 1 out of 2 new replicas have been updated...
+error: timed out waiting for the condition
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS             RESTARTS   AGE
+churn-api-598d6f5fd8-jkcnk   1/1     Running            0          94s
+churn-api-598d6f5fd8-t48k6   1/1     Running            0          59s
+churn-api-64d78bcbff-xtd6l   0/1     ImagePullBackOff   0          45s
+$ kubectl describe pod churn-api-64d78bcbff-xtd6l | grep -E 'Failed|Back-off'
+Normal   BackOff    15s (x2 over 44s)  kubelet            spec.containers{api}: Back-off pulling image "churn-api:0.2.0"
+Warning  Failed     15s (x2 over 44s)  kubelet            spec.containers{api}: Error: ImagePullBackOff
+Warning  Failed     2s (x3 over 45s)   kubelet            spec.containers{api}: Failed to pull image "churn-api:0.2.0": failed to pull and unpack image "docker.io/library/churn-api:0.2.0": failed to resolve reference "docker.io/library/churn-api:0.2.0": pull access denied, repository does not exist or may require authorization: server message: insufficient_scope: authorization failed
+$ kubectl run curl --restart=Never --image=curlimages/curl:8.17.0 -- sh -c 'curl -s churn-api/predict/12399'; kubectl logs curl
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-jkcnk"}
+$ kubectl rollout history deployment/churn-api
+deployment.apps/churn-api 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+$ kubectl rollout undo deployment/churn-api
+Warning: resource deployments/churn-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/churn-api rolled back
+$ kubectl rollout status deployment/churn-api --timeout=120s
+deployment "churn-api" successfully rolled out
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS        RESTARTS   AGE
+churn-api-598d6f5fd8-jkcnk   1/1     Running       0          99s
+churn-api-598d6f5fd8-t48k6   1/1     Running       0          64s
+churn-api-64d78bcbff-xtd6l   0/1     Terminating   0          50s

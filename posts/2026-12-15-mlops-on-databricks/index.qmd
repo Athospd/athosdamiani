@@ -56,7 +56,30 @@ The catalog is a variable, and the bundle's targets (`dev`, `staging`, `prod`) s
 
 [▶ Chapter 2](https://www.youtube.com/watch?v=MWecQK2ygQQ&t=87s)
 
-`src/ingest.py` reads the landing folder with Auto Loader. It remembers the files it has seen, so each run reads only the new ones. Bronze keeps the raw rows plus the file name and load time; silver types them, drops rows without a customer, removes duplicate lines and flags returns.
+`src/ingest.py` does the first two layers. Bronze is Auto Loader (the `cloudFiles` source) reading the daily CSVs from the landing volume:
+
+```python
+(spark.readStream.format("cloudFiles")
+ .option("cloudFiles.format", "csv").option("header", "true")
+ .option("cloudFiles.schemaLocation", f"{landing}/_checkpoints/bronze")
+ .load(f"{landing}/invoices")
+ .select(*[F.col(f"`{k}`").alias(v) for k, v in cols.items()],
+         F.col("_metadata.file_path").alias("_file"),
+         F.current_timestamp().alias("_ingested_at"))
+ .writeStream.option("checkpointLocation", f"{landing}/_checkpoints/bronze")
+ .trigger(availableNow=True).toTable(f"{cat}.bronze.invoices")
+ .awaitTermination())
+```
+
+Three details do most of the work:
+
+- The checkpoint records which files were already read, so each run picks up only the new ones, and a file that arrives twice under the same name isn't read twice.
+- `trigger(availableNow=True)` makes a streaming read behave like a batch: it processes whatever is new, then stops, so a scheduled job can run it and finish.
+- Every row keeps the file it came from (`_metadata.file_path`) and when it was loaded. When a number looks wrong in gold, you can trace it back to one daily file.
+
+The columns are renamed to snake_case on the way in, and nothing else changes: bronze is the raw data, exactly as it came.
+
+Silver (`silver.invoice_lines`) is plain Spark. It casts the columns to their types, drops rows without a customer ID (the model is about customers), removes exact duplicate lines, flags returns (in this dataset, invoice numbers that start with `C`) and adds the line amount, quantity times price. It rebuilds the whole table on each run, which is simple and fast enough here (the raw data is about a million lines); a bigger table would merge only the new rows instead.
 
 A crash is the easy failure: the task turns red and everything downstream is skipped. The dangerous failure is bad data that doesn't crash: an empty file, a column renamed upstream, the same day delivered twice. So `src/checks.py` runs between the layers and makes bad data fail on purpose:
 

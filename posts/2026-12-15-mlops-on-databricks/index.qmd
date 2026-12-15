@@ -56,7 +56,11 @@ The catalog is a variable, and the bundle's targets (`dev`, `staging`, `prod`) s
 
 [▶ Chapter 2](https://www.youtube.com/watch?v=MWecQK2ygQQ&t=87s)
 
-`src/ingest.py` does the first two layers. Bronze is Auto Loader (the `cloudFiles` source) reading the daily CSVs from the landing volume:
+`src/ingest.py` does the first two layers. Here is one run, with a real line from the last day of data followed into silver:
+
+![](ingest.png){fig-alt="Diagram of one run of ingest.py. Auto Loader skips daily files already in its checkpoint, reads the new one into bronze.invoices as text with its source file and load time, then one real return line (invoice C581490) is shown column by column becoming typed in silver.invoice_lines, with is_return and amount added."}
+
+Bronze is Auto Loader (the `cloudFiles` source) reading the daily CSVs from the landing volume:
 
 ```python
 (spark.readStream.format("cloudFiles")
@@ -79,7 +83,7 @@ Three details do most of the work:
 
 The columns are renamed to snake_case on the way in, and nothing else changes: bronze is the raw data, exactly as it came.
 
-Silver (`silver.invoice_lines`) is plain Spark. It casts the columns to their types, drops rows without a customer ID (the model is about customers), removes exact duplicate lines, flags returns (in this dataset, invoice numbers that start with `C`) and adds the line amount, quantity times price. It rebuilds the whole table on each run, which is simple and fast enough here (the raw data is about a million lines); a bigger table would merge only the new rows instead.
+Silver (`silver.invoice_lines`) is plain Spark. It keeps the columns later steps use (the description and bronze's two tracking columns stay behind), casts them to their types, drops rows without a customer ID (the model is about customers), removes exact duplicate lines, flags returns (in this dataset, invoice numbers that start with `C`) and adds the line amount, quantity times price. It rebuilds the whole table on each run, which is simple and fast enough here (the raw data is about a million lines); a bigger table would merge only the new rows instead.
 
 A crash is the easy failure: the task turns red and everything downstream is skipped. The dangerous failure is bad data that doesn't crash: an empty file, a column renamed upstream, the same day delivered twice. So `src/checks.py` runs between the layers and makes bad data fail on purpose:
 

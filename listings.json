@@ -1,8 +1,9 @@
 [
   {
-    "listing": "/index.html",
+    "listing": "/blog.html",
     "items": [
       "/posts/2026-12-15-mlops-on-databricks/index.html",
+      "/posts/2026-12-15-mlops-to-llmops-kubernetes/index.html",
       "/posts/2026-12-15-mlops-to-llmops-twins/index.html",
       "/posts/2026-12-13-one-neuron-two-answers/index.html",
       "/posts/2026-12-13-square-vs-rectangular-kernel/index.html",
@@ -40,9 +41,10 @@
     ]
   },
   {
-    "listing": "/blog.html",
+    "listing": "/index.html",
     "items": [
       "/posts/2026-12-15-mlops-on-databricks/index.html",
+      "/posts/2026-12-15-mlops-to-llmops-kubernetes/index.html",
       "/posts/2026-12-15-mlops-to-llmops-twins/index.html",
       "/posts/2026-12-13-one-neuron-two-answers/index.html",
       "/posts/2026-12-13-square-vs-rectangular-kernel/index.html",

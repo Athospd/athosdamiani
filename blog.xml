@@ -1038,6 +1038,814 @@ font-style: inherit;">"AGGREGATION_GRANULARITY_1_MONTH"</span>]},</span>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
 </item>
 <item>
+  <title>From MLOps to LLMOps, part 1: Kubernetes, from a Databricks person’s view</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/thumbnail.png" class="img-fluid"></p>
+<p>In <a href="../2026-12-15-mlops-to-llmops-twins/">part 0</a> I listed what an MLOps engineer already knows about LLMOps, and what’s missing. The first gap on the platform side is Kubernetes. On Databricks I never needed it: Model Serving starts the containers, routes the requests, restarts what dies and scales to zero. Most of the places an LLM feature gets deployed run on Kubernetes, though, and when something breaks there, the error messages are in its vocabulary.</p>
+<p>So I took the churn model from <a href="../2026-12-15-mlops-on-databricks/">the Databricks pipeline</a>, packaged it as a plain service and ran it on a local cluster. Then I broke it on purpose, three ways, and let it autoscale under load. Everything below is real output from that run. The code is on GitHub: <a href="https://github.com/Athospd/churn-copilot">Athospd/churn-copilot</a>. This repo is where the whole series gets built.</p>
+<section id="the-twins" class="level2">
+<h2 class="anchored" data-anchor-id="the-twins">The twins</h2>
+<p>Each Kubernetes object has a twin in what Databricks did for me:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>On Databricks</th>
+<th>On Kubernetes</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The served entity: model version, workload size</td>
+<td><strong>Deployment</strong></td>
+<td>How many copies of which image to run, and how to replace them</td>
+</tr>
+<tr class="even">
+<td>One serving replica</td>
+<td><strong>Pod</strong></td>
+<td>One running copy of the container</td>
+</tr>
+<tr class="odd">
+<td>The endpoint URL</td>
+<td><strong>Service</strong></td>
+<td>One stable name in front of whichever pods are ready</td>
+</tr>
+<tr class="even">
+<td>Job parameters, the catalog variable</td>
+<td><strong>ConfigMap</strong> (and Secret)</td>
+<td>Settings outside the image</td>
+</tr>
+<tr class="odd">
+<td>The <code>load_test</code> task that gates a deploy</td>
+<td><strong>Readiness and liveness probes</strong></td>
+<td>Is this pod ready for traffic? Is it still alive?</td>
+</tr>
+<tr class="even">
+<td>Workload size, scale to zero</td>
+<td><strong>Requests, limits, HorizontalPodAutoscaler</strong></td>
+<td>How much CPU and memory a pod gets, and how many pods to run</td>
+</tr>
+<tr class="odd">
+<td>Moving <code>@champion</code> back</td>
+<td><strong><code>kubectl rollout undo</code></strong></td>
+<td>Going back to the previous version</td>
+</tr>
+</tbody>
+</table>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/k8s_objects.png" class="img-fluid" alt="Diagram of the Kubernetes objects in churn-copilot/k8s. A HorizontalPodAutoscaler (2 to 6 pods, aims at 60% of the CPU request) scales a Deployment (2 replicas of churn-api:0.1.0, rolling update with 1 extra pod and 0 missing). The Deployment runs pods with uvicorn on port 8000, 100m CPU and 256Mi requested, 512Mi maximum. A ConfigMap gives the pods ARTIFACTS_DIR. Probes check /ready and /healthz. A Service, churn-api on port 80, sends a caller's GET /predict/12399 to any ready pod, which answers p_churn 0.3896."></p>
+</section>
+<section id="the-service" class="level2">
+<h2 class="anchored" data-anchor-id="the-service">The service</h2>
+<p>Kubernetes runs containers, so first the model needs to be one.</p>
+<p><code>train/export.py</code> rebuilds the churn features from the same daily files with DuckDB instead of Spark, using the SQL from the Databricks repo. It trains LightGBM with the default settings on the same time split, and exports three files: the model, the features of the latest snapshot (one row per customer, standing in for the online store) and a small <code>meta.json</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb1-2">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"snapshot_date"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2011-09-01"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-3">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"n_train"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">47343</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-4">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"n_valid"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12996</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-5">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"valid_auc"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.7983</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-6">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"valid_auc_recency"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.7443</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-7">  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"n_customers_served"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4335</span></span>
+<span id="cb1-8"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">}</span></span></code></pre></div></div>
+<p>The row counts match the Databricks run exactly. The validation AUC is 0.798, against 0.797 for LightGBM with default settings on Databricks: same data, same split, a different LightGBM build.</p>
+<p><code>api/app.py</code> is a small FastAPI app with three routes. <code>/predict/{customer_id}</code> looks up the customer’s features and returns the probability. The other two exist for Kubernetes:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">@app.get</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"/healthz"</span>)  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># liveness: the process answers</span></span>
+<span id="cb2-2"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> healthz():</span>
+<span id="cb2-3">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"ok"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>}</span>
+<span id="cb2-4"></span>
+<span id="cb2-5"></span>
+<span id="cb2-6"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">@app.get</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"/ready"</span>)  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># readiness: the model and the features are loaded</span></span>
+<span id="cb2-7"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> ready():</span>
+<span id="cb2-8">    ...</span></code></pre></div></div>
+<p>The Dockerfile has two stages. The first uses <code>uv</code> to build the virtual environment from the lock file (<code>uv sync --locked</code>), so the image gets exactly the versions I tested. The second copies only that environment, the code and the artifacts into <code>python:3.12-slim</code>, and runs as a non-root user. I kept a naive one-stage version (<code>python:3.12</code>, <code>pip install</code>) to compare:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Image</th>
+<th>Download size</th>
+<th>On disk</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>naive: <code>python:3.12</code> + pip</td>
+<td>719 MB</td>
+<td>2.61 GB</td>
+</tr>
+<tr class="even">
+<td>two stages, slim, <code>uv</code></td>
+<td>206 MB</td>
+<td>883 MB</td>
+</tr>
+</tbody>
+</table>
+<p>One thing the slim image lacks: LightGBM needs the OpenMP runtime (<code>libgomp1</code>), which the full image has and the slim one doesn’t, so the Dockerfile installs it.</p>
+</section>
+<section id="the-cluster" class="level2">
+<h2 class="anchored" data-anchor-id="the-cluster">The cluster</h2>
+<p><a href="https://kind.sigs.k8s.io/">kind</a> runs a Kubernetes cluster inside Docker, on a laptop. Version 0.33.0 created a one-node cluster running Kubernetes 1.37.0. An image built locally has to be copied into the cluster, because the node doesn’t see the laptop’s Docker images:</p>
+<pre><code>$ kind create cluster --name churn
+$ kind load docker-image churn-api:0.1.0 --name churn</code></pre>
+<p>The Deployment is the core of it:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb4-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">spec</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb4-2"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">replicas</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb4-3"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">strategy</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb4-4"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">type</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> RollingUpdate</span></span>
+<span id="cb4-5"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rollingUpdate</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">maxSurge</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">maxUnavailable</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">   # never fewer ready pods than replicas during an update</span></span>
+<span id="cb4-6"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">template</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb4-7"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">spec</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb4-8"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">      </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">containers</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb4-9"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">        </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">name</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> api</span></span>
+<span id="cb4-10"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">          </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">image</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> churn-api:0.1.0</span></span>
+<span id="cb4-11"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">          </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">resources</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb4-12"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">requests</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cpu</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> 100m</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">memory</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> 256Mi</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}</span></span>
+<span id="cb4-13"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">limits</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">memory</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> 512Mi</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}</span></span>
+<span id="cb4-14"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">          </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">readinessProbe</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">        # traffic only once the model and features are loaded</span></span>
+<span id="cb4-15"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">httpGet</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">path</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> /ready</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">port</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8000</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}</span></span>
+<span id="cb4-16"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">periodSeconds</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span></span>
+<span id="cb4-17"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">          </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">livenessProbe</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">         # restart the container if the process stops answering</span></span>
+<span id="cb4-18"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">httpGet</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">path</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> /healthz</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">port</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8000</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}</span></span>
+<span id="cb4-19"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">initialDelaySeconds</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span></span>
+<span id="cb4-20"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">            </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">periodSeconds</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10</span></span></code></pre></div></div>
+<p>What each part does:</p>
+<ul>
+<li><strong><code>replicas: 2</code></strong>: Kubernetes keeps two pods running. It doesn’t run them once; it keeps checking, and starts a new pod whenever the count drops.</li>
+<li><strong>Requests and limits</strong>: the request is what the scheduler reserves for the pod (a tenth of a CPU, 256 MiB). The limit is the most memory it may use before the kernel kills it. I set no CPU limit: a pod over its CPU share gets slowed down, not killed, and the autoscaler below needs to see that extra demand.</li>
+<li><strong>Two probes, two questions</strong>: readiness decides whether the Service sends the pod traffic; liveness decides whether to restart it. A pod that is loading its model is alive but not ready.</li>
+<li><strong><code>maxUnavailable: 0</code></strong>: during an update, a new pod has to be ready before an old one goes away.</li>
+</ul>
+<pre><code>$ kubectl apply -f k8s/configmap.yaml -f k8s/deployment.yaml -f k8s/service.yaml
+configmap/churn-api created
+deployment.apps/churn-api created
+service/churn-api created
+$ kubectl rollout status deployment/churn-api --timeout=180s
+Waiting for deployment "churn-api" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "churn-api" rollout to finish: 1 of 2 updated replicas are available...
+deployment "churn-api" successfully rolled out</code></pre>
+<p>The Service gives the pods one name, <code>churn-api</code>, inside the cluster. Twenty requests from a throwaway pod, counted by which pod answered:</p>
+<pre><code>$ kubectl logs curl | head -3
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-ht552"}
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-ht552"}
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-jkcnk"}
+$ kubectl logs curl | grep -o '"pod":"[^"]*' | cut -d'"' -f4 | sort | uniq -c
+     11 churn-api-598d6f5fd8-ht552
+      9 churn-api-598d6f5fd8-jkcnk</code></pre>
+<p>Customer 12399, the one I followed through the Databricks post, has a churn probability of 0.39 at the 2011-09-01 snapshot.</p>
+</section>
+<section id="break-it-three-ways" class="level2">
+<h2 class="anchored" data-anchor-id="break-it-three-ways">Break it, three ways</h2>
+<p><strong>1. Kill a pod.</strong> I deleted one of the two:</p>
+<pre><code>$ kubectl delete pod churn-api-598d6f5fd8-ht552 --wait=false
+pod "churn-api-598d6f5fd8-ht552" deleted from default namespace
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS              RESTARTS   AGE
+churn-api-598d6f5fd8-ht552   1/1     Terminating         0          35s
+churn-api-598d6f5fd8-jkcnk   1/1     Running             0          35s
+churn-api-598d6f5fd8-t48k6   0/1     ContainerCreating   0          0s</code></pre>
+<p>The replacement was created in the same second, and it was ready within six seconds. Nobody restarted anything: the Deployment asked for two pods, saw one, and made another. This is the idea under all of Kubernetes. You declare the state you want, and controllers keep moving the cluster towards it. A Databricks Asset Bundle declares jobs the same way, but only at deploy time; here it’s checked all the time.</p>
+<p><strong>2. Deploy an image that doesn’t exist.</strong> I asked for version <code>0.2.0</code>, which I never built:</p>
+<pre><code>$ kubectl set image deployment/churn-api api=churn-api:0.2.0
+deployment.apps/churn-api image updated
+$ kubectl rollout status deployment/churn-api --timeout=45s
+Waiting for deployment "churn-api" rollout to finish: 1 out of 2 new replicas have been updated...
+error: timed out waiting for the condition
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS             RESTARTS   AGE
+churn-api-598d6f5fd8-jkcnk   1/1     Running            0          94s
+churn-api-598d6f5fd8-t48k6   1/1     Running            0          59s
+churn-api-64d78bcbff-xtd6l   0/1     ImagePullBackOff   0          45s</code></pre>
+<p>The new pod can’t pull its image, so it never becomes ready. Because of <code>maxUnavailable: 0</code>, the two old pods were never touched, and the API kept answering during the failed rollout:</p>
+<pre><code>$ kubectl run curl --restart=Never --image=curlimages/curl:8.17.0 -- sh -c 'curl -s churn-api/predict/12399'; kubectl logs curl
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-598d6f5fd8-jkcnk"}</code></pre>
+<p>Going back is one command:</p>
+<pre><code>$ kubectl rollout undo deployment/churn-api
+Warning: resource deployments/churn-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/churn-api rolled back
+$ kubectl rollout status deployment/churn-api --timeout=120s
+deployment "churn-api" successfully rolled out</code></pre>
+<p>The warning is worth reading. <code>rollout undo</code> fixes the cluster but not the YAML file, so the next <code>kubectl apply</code> would bring the bad version back. It’s the same as on Databricks: moving <code>@champion</code> back by hand works, but the fix that lasts goes through git and CI. When the manifests live in the repo, the rollback is a revert commit.</p>
+<p><strong>3. Set the memory limit too low.</strong> I gave the pods 100 MiB:</p>
+<pre><code>$ kubectl set resources deployment/churn-api -c api --limits=memory=100Mi --requests=memory=100Mi
+deployment.apps/churn-api resource requirements updated
+$ kubectl get pods -l app=churn-api
+NAME                         READY   STATUS    RESTARTS     AGE
+churn-api-598d6f5fd8-jkcnk   1/1     Running   0            112s
+churn-api-598d6f5fd8-t48k6   1/1     Running   0            77s
+churn-api-74b4c77b64-zk95x   0/1     Running   1 (2s ago)   3s
+$ kubectl describe pod churn-api-74b4c77b64-zk95x | grep -A4 'Last State'
+Last State:     Terminated
+Reason:       OOMKilled
+Exit Code:    137</code></pre>
+<p>The new pod was killed one second after it started, while loading the model and the features, and Kubernetes kept restarting it. The rollout didn’t pass this pod, so the old ones kept serving again, and <code>rollout undo</code> put the right limit back. How much does the pod actually use? With metrics-server installed:</p>
+<pre><code>$ kubectl top pods -l app=churn-api
+NAME                         CPU(cores)   MEMORY(bytes)
+churn-api-598d6f5fd8-jkcnk   2m           113Mi
+churn-api-598d6f5fd8-t48k6   2m           114Mi</code></pre>
+<p>About 113 MiB at rest, so 100 MiB could never work. Setting requests and limits from a measurement, not a guess, is the habit to take from this. An LLM serving pod has the same problem at a larger scale: the model’s weights set the floor for memory.</p>
+</section>
+<section id="autoscaling" class="level2">
+<h2 class="anchored" data-anchor-id="autoscaling">Autoscaling</h2>
+<p>The HorizontalPodAutoscaler adds pods when the average CPU use is above 60% of the request, between 2 and 6 pods:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb13-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">spec</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb13-2"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scaleTargetRef</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">apiVersion</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> apps/v1</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">kind</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> Deployment</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">name</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> churn-api</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}</span></span>
+<span id="cb13-3"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">minReplicas</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span></span>
+<span id="cb13-4"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">maxReplicas</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6</span></span>
+<span id="cb13-5"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">metrics</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb13-6"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">    </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">type</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> Resource</span></span>
+<span id="cb13-7"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">      </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">resource</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">name</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> cpu</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">target</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">type</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> Utilization</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">,</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">averageUtilization</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">60</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}}</span></span></code></pre></div></div>
+<p>It reads CPU from metrics-server, which kind doesn’t install. On kind it also needs <code>--kubelet-insecure-tls</code>, because the node’s certificates are self-signed; the README has the two commands. For load, I started four pods that call the API in a loop:</p>
+<pre><code>$ kubectl create deployment load --image=curlimages/curl:8.17.0 --replicas=4 -- sh -c 'while true; do curl -s -o /dev/null churn-api/predict/12399; done'
+$ kubectl get hpa churn-api --watch
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+churn-api   Deployment/churn-api   cpu: 2%/60%   2         6         2          9s
+churn-api   Deployment/churn-api   cpu: 338%/60%   2         6         2          15s
+churn-api   Deployment/churn-api   cpu: 759%/60%   2         6         4          30s
+churn-api   Deployment/churn-api   cpu: 471%/60%   2         6         6          45s
+churn-api   Deployment/churn-api   cpu: 318%/60%   2         6         6          60s
+churn-api   Deployment/churn-api   cpu: 305%/60%   2         6         6          75s
+churn-api   Deployment/churn-api   cpu: 301%/60%   2         6         6          90s
+...</code></pre>
+<p>From 2 to 6 pods within 40 seconds of the load starting. CPU stays at 300% of the request even with 6 pods, because 6 is the maximum I set and all the pods share one laptop: the numbers show the mechanism, not a capacity plan. Two things to notice:</p>
+<ul>
+<li>The percentage is relative to the <strong>request</strong> (100m). A request that is too small makes every pod look overloaded; one that is too large never triggers a scale-up. Requests drive both scheduling and scaling.</li>
+<li>CPU is a stand-in for load. For a model API it’s a reasonable one. For an LLM server it’s a poor one: the work happens on a GPU, and how busy the GPU looks says little about how many requests are waiting. LLM servers are usually scaled on queue length or requests in flight, through custom metrics.</li>
+</ul>
+<p>Then I deleted the load. CPU fell to 2% within half a minute, but the pods stayed:</p>
+<pre><code>$ kubectl delete deployment load
+deployment.apps "load" deleted from default namespace
+$ kubectl get hpa churn-api --watch
+NAME        REFERENCE              TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+churn-api   Deployment/churn-api   cpu: 251%/60%   2         6         6          5m1s
+churn-api   Deployment/churn-api   cpu: 33%/60%    2         6         6          5m16s
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         6          5m31s
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         6          10m
+churn-api   Deployment/churn-api   cpu: 2%/60%     2         6         4          10m
+churn-api   Deployment/churn-api   cpu: 3%/60%     2         6         2          10m</code></pre>
+<p>The HPA waited about five minutes before removing pods, then went from 6 to 2. That wait is on purpose: by default, Kubernetes scales down using the highest recommendation of the last five minutes, so a short lull doesn’t throw away pods that the next burst needs. Scaling up has no such wait.</p>
+<p>On Databricks, “scale to zero” and the workload size are two settings on the endpoint. Here they are a Deployment, an autoscaler, a metrics server and a request size, each of which can be wrong on its own. That’s the price of the control.</p>
+</section>
+<section id="what-i-can-answer-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-can-answer-now">What I can answer now</h2>
+<ul>
+<li><strong>What happens during a rolling update?</strong> New pods start next to the old ones, as <code>maxSurge</code> allows. An old pod is removed only when a new one passes its readiness probe, as <code>maxUnavailable</code> allows. A bad version stalls the rollout without taking the service down, and <code>rollout undo</code> goes back to the previous ReplicaSet.</li>
+<li><strong>Liveness or readiness?</strong> Readiness controls traffic; liveness controls restarts. A model that takes a while to load needs readiness, or the first requests hit a pod with no model.</li>
+<li><strong>Requests or limits?</strong> Requests are reserved and drive scheduling and autoscaling. Limits are a ceiling; going over the memory limit gets the container killed (<code>OOMKilled</code>, exit code 137). Set both from measured use.</li>
+<li><strong>How do you autoscale an inference service?</strong> With an HPA on a metric that tracks load. CPU works for a small model like this one. For LLMs, queue depth or requests in flight.</li>
+</ul>
+<p>Next in the series: Terraform, the Asset Bundle for everything outside Databricks.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>kubernetes</category>
+  <category>llm</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/</guid>
+  <pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
+<item>
   <title>From MLOps to LLMOps, part 0: every MLOps idea has a twin</title>
   <dc:creator>Athos Damiani</dc:creator>
   <link>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-twins/</link>
@@ -1194,7 +2002,7 @@ font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <p>Each post takes one row (or one track) of the map, builds it, and reports what happened, with real numbers. Everything goes into one project, built on top of the churn pipeline: an LLM feature that explains a customer’s churn score in plain language, grounded in the model’s real output, and an assistant that answers questions about the pipeline from its own documentation. The first is a nice eval case: every number the LLM writes can be checked against the source row, so “did it invent a number?” becomes an automatic test.</p>
 <p>The posts, in order:</p>
 <ol type="1">
-<li>Kubernetes, from a Databricks person’s view</li>
+<li><a href="../2026-12-15-mlops-to-llmops-kubernetes/">Kubernetes, from a Databricks person’s view</a></li>
 <li>Terraform: Asset Bundles for the whole cloud</li>
 <li>What an engineer needs to know about LLMs: tokens, cost, latency, structured output</li>
 <li>Retrieval with a vector database, from ingestion checks to a real answer</li>
@@ -13907,686 +14715,6 @@ font-style: inherit;">","</span>))</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/</guid>
   <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/podium-2026.png" medium="image" type="image/png" height="81" width="144"/>
-</item>
-<item>
-  <title>Untuned vs tuned xgboost, one tree at a time</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>A while ago I <a href="https://www.linkedin.com/posts/athosdamiani_rstats-python-datascience-share-6963297319974785024-xrKM/">posted on LinkedIn</a> an “untuned vs tuned xgboost fit” GIF. This post rebuilds it from the <a href="https://gist.github.com/Athospd/1295babba90315b4e5002262c24b08a0">original code</a>, with both models side by side.</p>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/xgboost.gif" class="img-fluid"></p>
-<ul>
-<li><strong>points</strong>: 1,000 noisy observations of a sine curve.</li>
-<li><strong>purple</strong>: the true curve, <img src="https://latex.codecogs.com/png.latex?%5Csin(2%5Cpi%20x)">.</li>
-<li><strong>orange</strong>: the model’s prediction after each boosting round. Each round adds one tree, and each tree adds a few steps to the curve.</li>
-</ul>
-<p>Both panels use the same data and the same algorithm. Only the hyperparameters differ. With the defaults, the curve takes big steps early on and then starts chasing the noise. With tuned hyperparameters, it moves to the sine in smaller steps and stays smooth.</p>
-<section id="the-data" class="level2">
-<h2 class="anchored" data-anchor-id="the-data">The data</h2>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyverse)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidymodels)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(gganimate)</span>
-<span id="cb1-4"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_set</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">16</span>))</span>
-<span id="cb1-5"></span>
-<span id="cb1-6"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb1-7">dados <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tibble</span>(</span>
-<span id="cb1-8">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">runif</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1000</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>,</span>
-<span id="cb1-9">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sin</span>(x <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> pi <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rnorm</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1000</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">sd =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.3</span>)</span>
-<span id="cb1-10">)</span></code></pre></div></div>
-</div>
-<p>The noise has standard deviation 0.3, so no model can get a root mean squared error (RMSE) below about 0.3 on new data.</p>
-</section>
-<section id="two-models" class="level2">
-<h2 class="anchored" data-anchor-id="two-models">Two models</h2>
-<p>The tuned model uses the hyperparameters from the gist. The untuned one keeps <code>boost_tree()</code>’s defaults: 15 trees, <code>tree_depth = 6</code> and <code>learn_rate = 0.3</code>. Both start from the same <code>base_score</code>, the mean of <code>y</code>.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">trees <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">30</span></span>
-<span id="cb2-2"></span>
-<span id="cb2-3">tuned <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">boost_tree</span>(</span>
-<span id="cb2-4">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"regression"</span>,</span>
-<span id="cb2-5">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mtry =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>,</span>
-<span id="cb2-6">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">trees =</span> trees,</span>
-<span id="cb2-7">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">min_n =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>,</span>
-<span id="cb2-8">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">tree_depth =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>,</span>
-<span id="cb2-9">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">learn_rate =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>,</span>
-<span id="cb2-10">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">sample_size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>,</span>
-<span id="cb2-11">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">loss_reduction =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span></span>
-<span id="cb2-12">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"xgboost"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">base_score =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(dados<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y))</span>
-<span id="cb2-14"></span>
-<span id="cb2-15">untuned <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">boost_tree</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"regression"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"xgboost"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">base_score =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(dados<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y))</span>
-<span id="cb2-17"></span>
-<span id="cb2-18">ajustes <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">list</span>(</span>
-<span id="cb2-19">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">untuned =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(untuned, y <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> dados),</span>
-<span id="cb2-20">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">tuned   =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(tuned, y <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> dados)</span>
-<span id="cb2-21">)</span></code></pre></div></div>
-</div>
-</section>
-<section id="one-prediction-per-boosting-round" class="level2">
-<h2 class="anchored" data-anchor-id="one-prediction-per-boosting-round">One prediction per boosting round</h2>
-<p><code>iterationrange = c(1, step + 1)</code> tells xgboost to predict with only the first <code>step</code> trees. The gist used the older <code>ntreelimit = step - 1</code>, but <code>ntreelimit = 0</code> means “all trees”, so its first frame showed the final fit. Here step 0 is the starting point, the <code>base_score</code>, and steps past the last tree (the untuned model has 15) keep the full model.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">dados_xgb <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> dados <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(x) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.matrix</span>()</span>
-<span id="cb3-2"></span>
-<span id="cb3-3">predict_xgb <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(ajuste, step) {</span>
-<span id="cb3-4">  pred <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span> (step <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>) {</span>
-<span id="cb3-5">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rep</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mean</span>(dados<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y), <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nrow</span>(dados))</span>
-<span id="cb3-6">  } <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">else</span> {</span>
-<span id="cb3-7">    xgboost<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict.xgb.Booster</span>(ajuste<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fit, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">newdata =</span> dados_xgb, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">iterationrange =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">min</span>(step, ajuste<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>fit<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>niter) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))</span>
-<span id="cb3-8">  }</span>
-<span id="cb3-9">  dados <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">pred =</span> pred)</span>
-<span id="cb3-10">}</span>
-<span id="cb3-11"></span>
-<span id="cb3-12">df <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">expand_grid</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">modelo =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">names</span>(ajustes), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">step =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span>trees) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">preds =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map2</span>(modelo, step, <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict_xgb</span>(ajustes[[.x]], .y))) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-14">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unnest</span>(preds) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">modelo =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">factor</span>(modelo, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">levels =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">names</span>(ajustes)))</span></code></pre></div></div>
-</div>
-</section>
-<section id="the-gif" class="level2">
-<h2 class="anchored" data-anchor-id="the-gif">The GIF</h2>
-<p>Same plot as the gist, with one panel per model.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">gif <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> df <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> x)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> y), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">size =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.3</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">stat_function</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fun =</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sin</span>(. <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> pi <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"purple"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_step</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> pred), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">colour =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"orange"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">linewidth =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1.5</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> modelo) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">transition_time</span>(step) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">'Step: {frame_time}'</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb4-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ease_aes</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"linear"</span>)</span>
-<span id="cb4-10"></span>
-<span id="cb4-11">anim <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">animate</span>(gif, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">nframes =</span> trees <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fps =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">end_pause =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">width =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1000</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">height =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">450</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">units =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"px"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">res =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>)</span>
-<span id="cb4-12"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">anim_save</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"xgboost.gif"</span>, anim)</span></code></pre></div></div>
-</div>
-</section>
-<section id="how-much-better" class="level2">
-<h2 class="anchored" data-anchor-id="how-much-better">How much better?</h2>
-<p>The GIF shows the difference. RMSE puts a number on it: on the training data, and on 5,000 new points from the same curve.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)</span>
-<span id="cb5-2">novos <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tibble</span>(</span>
-<span id="cb5-3">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">runif</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5000</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.5</span>,</span>
-<span id="cb5-4">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sin</span>(x <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> pi <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rnorm</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5000</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">sd =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.3</span>)</span>
-<span id="cb5-5">)</span>
-<span id="cb5-6"></span>
-<span id="cb5-7">rmse_de <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(ajuste, d) <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rmse_vec</span>(d<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>y, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(ajuste, d)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>.pred)</span>
-<span id="cb5-8"></span>
-<span id="cb5-9"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tibble</span>(</span>
-<span id="cb5-10">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">modelo =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">names</span>(ajustes),</span>
-<span id="cb5-11">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">rmse_treino =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map_dbl</span>(ajustes, rmse_de, dados),</span>
-<span id="cb5-12">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">rmse_novos  =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">map_dbl</span>(ajustes, rmse_de, novos)</span>
-<span id="cb5-13">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb5-14">  knitr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">digits =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>)</span></code></pre></div></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: left;">modelo</th>
-<th style="text-align: right;">rmse_treino</th>
-<th style="text-align: right;">rmse_novos</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">untuned</td>
-<td style="text-align: right;">0.241</td>
-<td style="text-align: right;">0.322</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">tuned</td>
-<td style="text-align: right;">0.287</td>
-<td style="text-align: right;">0.310</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>The untuned model has the lower error on the training data, below the 0.3 noise level, which means it fitted part of the noise. On new data the order flips and the tuned model wins.</p>
-</section>
-<section id="tuning-for-real" class="level2">
-<h2 class="anchored" data-anchor-id="tuning-for-real">Tuning for real</h2>
-<p>The hyperparameters above came with the gist. In practice you find them with cross-validation, for example with {tune}:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">spec <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">boost_tree</span>(</span>
-<span id="cb6-2">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"regression"</span>,</span>
-<span id="cb6-3">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">trees =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tune</span>(), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">tree_depth =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tune</span>(), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">learn_rate =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tune</span>(), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">loss_reduction =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tune</span>()</span>
-<span id="cb6-4">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"xgboost"</span>)</span>
-<span id="cb6-6"></span>
-<span id="cb6-7">resultados <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tune_grid</span>(spec, y <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">resamples =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">vfold_cv</span>(dados, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">v =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">grid =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">20</span>)</span>
-<span id="cb6-8"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">show_best</span>(resultados, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">metric =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rmse"</span>)</span></code></pre></div></div>
-</div>
-<p>Defaults are a starting point, not a model. Tune your models, folks!</p>
-
-
-</section>
-
- ]]></description>
-  <category>machine learning</category>
-  <category>xgboost</category>
-  <category>tidymodels</category>
-  <category>r</category>
-  <category>animation</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/</guid>
-  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/xgboost.png" medium="image" type="image/png" height="65" width="144"/>
 </item>
 </channel>
 </rss>

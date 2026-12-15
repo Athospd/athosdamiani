@@ -1,9 +1,10 @@
-# Builds _ingest.html, the diagram of what src/ingest.py does (ingest.png in the post): Auto Loader into bronze,
-# then one real line of invoices_2011-12-09.csv followed column by column into silver.
+# Builds the two diagrams of what src/ingest.py does, as crops of one drawing: _ingest_bronze.html (Auto Loader
+# into bronze) and _ingest_silver.html (one real line of invoices_2011-12-09.csv followed column by column into silver).
 # Regenerate:
-#   1. python _make_ingest.py   (needs the daily CSVs written by the repo's scripts/replay.py, at DAILY)
-#   2. chrome --headless=new --hide-scrollbars --window-size=1400,1330 --virtual-time-budget=6000 \
-#        --screenshot=<absolute path>/ingest.png file:///<absolute path>/_ingest.html
+#   1. python _make_ingest.py   (needs the daily CSVs written by the repo's scripts/replay.py, at DAILY;
+#      prints each part's height)
+#   2. for each part: chrome --headless=new --hide-scrollbars --window-size=1400,<height> --virtual-time-budget=6000 \
+#        --screenshot=<absolute path>/ingest_<part>.png file:///<absolute path>/_ingest_<part>.html
 import csv, html, pathlib
 
 here = pathlib.Path(__file__).parent
@@ -56,11 +57,9 @@ rect(0, 0, W, H, BG)
 out.append('<pattern id="d" width="24" height="24" patternUnits="userSpaceOnUse">'
            '<rect width="2" height="2" fill="rgba(255,255,255,.05)"/></pattern>')
 rect(0, 0, W, H, "url(#d)")
-text(W // 2, 70, "what ingest.py does", "title", HEAD, "middle")
-text(W // 2, 112, "one run of the job: new files into bronze, then bronze into silver", "sub", MUTED, "middle")
 
 # 1. bronze
-panel(40, 150, 1320, 330, "1 · bronze: Auto Loader reads only the new files", SKY)
+panel(40, 150, 1320, 330, "bronze: Auto Loader reads only the new files", SKY)
 text(70, 238, "landing volume", "small", MUTED)
 for i, (day, new) in enumerate([("07", False), ("08", False), ("09", True)]):
     y = 256 + i * 58
@@ -79,7 +78,7 @@ for i, s in enumerate(["the 8 CSV columns, renamed", "to snake_case, all as text
     text(964, 310 + i * 30, s, "small")
 
 # 2. silver, one real line
-panel(40, 540, 1320, 750, f"2 · silver: one real line of {FILE}", AMBER)
+panel(40, 540, 1320, 750, f"silver: one real line of {FILE}", AMBER)
 X1, X2, X3, X4, X5 = 80, 260, 700, 880, 1150
 text(X1, 630, "bronze.invoices", "colh", MUTED)
 text(X3, 630, "silver.invoice_lines", "colh", MUTED)
@@ -118,9 +117,10 @@ for i, s in enumerate(["Before this, rows with no customer_id are dropped. After
                        "dropped. The table is rebuilt from all of bronze on every run; gold comes next, in features.py."]):
     text(X1, 1208 + i * 34, s, "small")
 
-svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
-       f'shape-rendering="crispEdges">{"".join(out)}</svg>')
-page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+for part, (y0, h) in {"bronze": (116, 400), "silver": (506, 814)}.items():  # the two crops
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{h}" viewBox="0 {y0} {W} {h}" '
+           f'shape-rendering="crispEdges">{"".join(out)}</svg>')
+    page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Silkscreen&display=block" rel="stylesheet">
 <style>html,body{{margin:0;background:{BG}}} svg{{display:block}}
 .title{{font:44px Silkscreen,monospace}} .sub{{font:500 22px 'IBM Plex Mono',monospace}}
@@ -128,4 +128,5 @@ page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 .colh{{font:600 20px 'IBM Plex Mono',monospace}} .small{{font:500 22px 'IBM Plex Mono',monospace}}
 .note{{font:500 19px 'IBM Plex Mono',monospace}}</style>
 </head><body>{svg}</body></html>"""
-(here / "_ingest.html").write_text(page, encoding="utf-8")
+    (here / f"_ingest_{part}.html").write_text(page, encoding="utf-8")
+    print(part, h)

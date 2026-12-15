@@ -323,7 +323,7 @@ font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>)</span></code></pre></div></div>
 <p>The previous count comes from <code>silver.load_counts</code>, a small table the check appends to after every successful run. A second check after the features makes sure the gold table has exactly one row per customer and snapshot. One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.</p>
-<p>The chapter also covers what the repo doesn’t build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).</p>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=87s">Chapter 2 of the video</a> also covers what the repo doesn’t build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).</p>
 </section>
 <section id="features-correct-in-time" class="level2">
 <h2 class="anchored" data-anchor-id="features-correct-in-time">Features, correct in time</h2>
@@ -1832,7 +1832,7 @@ churn-api   Deployment/churn-api   cpu: 3%/60%     2         6         2        
 <li><strong>Requests or limits?</strong> Requests are reserved and drive scheduling and autoscaling. Limits are a ceiling; going over the memory limit gets the container killed (<code>OOMKilled</code>, exit code 137). Set both from measured use.</li>
 <li><strong>How do you autoscale an inference service?</strong> With an HPA on a metric that tracks load. CPU works for a small model like this one. For LLMs, queue depth or requests in flight.</li>
 </ul>
-<p>Next in the series: Terraform, the Asset Bundle for everything outside Databricks.</p>
+<p>Next in the series: <a href="../2026-12-15-mlops-to-llmops-terraform/">Terraform, the bundle for everything else</a>.</p>
 
 
 </section>
@@ -1844,6 +1844,309 @@ churn-api   Deployment/churn-api   cpu: 3%/60%     2         6         2        
   <guid>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/</guid>
   <pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-kubernetes/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
+<item>
+  <title>From MLOps to LLMOps, part 2: Terraform, the bundle for everything else</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-terraform/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-terraform/thumbnail.png" class="img-fluid"></p>
+<p>In <a href="../2026-12-15-mlops-to-llmops-kubernetes/">part 1</a> I deployed the churn API to a local Kubernetes cluster with <code>kubectl apply</code> and a folder of YAML. That works for one environment and one person. It doesn’t say what dev and prod should differ in, it doesn’t notice when someone changes the cluster by hand, and nothing stops two people from deploying at once. On Databricks, a bundle handled all three for me. Outside Databricks, the usual tool is Terraform.</p>
+<p>This post rewrites part 1’s objects in Terraform and runs them against the same kind cluster: one module, two environments, state with locking, a manual change caught and undone, and a teardown. Everything runs locally and costs nothing. The AWS version (network, database, a managed cluster) comes later in the series, on top of the same ideas. The code is in <a href="https://github.com/Athospd/churn-copilot">Athospd/churn-copilot</a>, in <code>infra/</code>.</p>
+<section id="the-twin-i-was-already-using" class="level2">
+<h2 class="anchored" data-anchor-id="the-twin-i-was-already-using">The twin I was already using</h2>
+<p>The churn pipeline’s <a href="https://github.com/Athospd/churn-mlops-databricks/blob/main/databricks.yml"><code>databricks.yml</code></a> declares two jobs and three targets (dev, staging, prod), and <code>databricks bundle deploy -t prod</code> makes the workspace match the file. That is Terraform’s model, and not by accident. The Databricks docs say it directly: bundles were <a href="https://docs.databricks.com/aws/en/dev-tools/bundles/direct">“originally built on top of the Databricks Terraform provider”</a>. Newer CLI versions replaced Terraform with their own deployment engine, but kept the idea. The bundle state that my last <code>bundle deploy</code> left on disk, <code>.databricks/bundle/dev/resources.json</code>, starts with the same bookkeeping fields a Terraform state has:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"state_version"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"cli_version"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"1.30.0"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"lineage"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"0e91bbbf-..."</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"serial"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"state"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"resources.jobs.churn_daily"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="er" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">...</span></span></code></pre></div></div>
+<p>So the concepts carry over almost one to one:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Databricks bundle</th>
+<th>Terraform</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>databricks.yml</code></td>
+<td><code>.tf</code> files</td>
+<td>The resources you want, as code</td>
+</tr>
+<tr class="even">
+<td><code>targets: dev, staging, prod</code></td>
+<td>One root folder per environment, calling a shared module</td>
+<td>Same project, different sizes and names</td>
+</tr>
+<tr class="odd">
+<td><code>${var.catalog}</code></td>
+<td>Module variables</td>
+<td>What differs between environments</td>
+</tr>
+<tr class="even">
+<td><code>bundle validate</code></td>
+<td><code>terraform validate</code>, <code>terraform plan</code></td>
+<td>Check the code, then preview the changes</td>
+</tr>
+<tr class="odd">
+<td><code>bundle deploy</code></td>
+<td><code>terraform apply</code></td>
+<td>Make the real thing match the code</td>
+</tr>
+<tr class="even">
+<td><code>bundle destroy</code></td>
+<td><code>terraform destroy</code></td>
+<td>Remove everything the code created</td>
+</tr>
+<tr class="odd">
+<td>The state the CLI keeps in the workspace</td>
+<td>The Terraform state, plus a lock</td>
+<td>What was deployed last time</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="the-layout" class="level2">
+<h2 class="anchored" data-anchor-id="the-layout">The layout</h2>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-terraform/tf_layout.png" class="img-fluid" alt="Diagram of churn-copilot/infra. Three roots: infra/platform (metrics-server through Helm, the terraform-state namespace, applied once per cluster), infra/envs/dev (the churn-api module, 1 to 3 pods) and infra/envs/prod (the churn-api module, 2 to 6 pods). Both environments call infra/modules/churn-api: namespace, ConfigMap, Deployment that ignores replicas, Service and HPA, with the sizes as variables. In the kind cluster, each root gets its namespace and its state, stored as a Secret with a Lease for the lock."></p>
+<ul>
+<li><strong><code>infra/modules/churn-api/</code></strong>: part 1’s five objects (namespace, ConfigMap, Deployment, Service, autoscaler), with the sizes as variables. Nothing in it knows about dev or prod.</li>
+<li><strong><code>infra/envs/dev/</code> and <code>infra/envs/prod/</code></strong>: a few lines each. They call the module with their own namespace and sizes, and each has its own state, so a mistake in dev can’t touch prod’s state.</li>
+<li><strong><code>infra/platform/</code></strong>: what every environment on the cluster shares: metrics-server, which the autoscalers need, installed from its Helm chart, and the namespace where the environments keep their state. Part 1 installed metrics-server with <code>kubectl apply</code> and patched in a flag by hand; here the flag is one line of the code.</li>
+</ul>
+<p>The prod root, whole:</p>
+<pre class="hcl"><code>terraform {
+  required_version = "&gt;= 1.6"
+  required_providers {
+    kubernetes = { source = "hashicorp/kubernetes", version = "~&gt; 3.0" }
+  }
+  backend "kubernetes" {
+    secret_suffix  = "churn-prod"
+    namespace      = "terraform-state"
+    config_context = "kind-churn"
+  }
+}
+
+provider "kubernetes" {
+  config_path    = "~/.kube/config"
+  config_context = "kind-churn" # never apply to another cluster by accident
+}
+
+module "churn_api" {
+  source         = "../../modules/churn-api"
+  namespace      = "churn-prod"
+  image          = "churn-api:0.1.0"
+  min_replicas   = 2
+  max_replicas   = 6
+  cpu_request    = "100m"
+  memory_request = "256Mi"
+  memory_limit   = "512Mi"
+}</code></pre>
+<p>Dev is the same file with <code>churn-dev</code> and 1 to 3 pods. The details that matter:</p>
+<ul>
+<li><strong><code>config_context = "kind-churn"</code></strong>, in both the backend and the provider. Without it, Terraform uses whatever cluster <code>kubectl</code> points to at that moment, and that is how a dev apply lands in prod.</li>
+<li><strong>The provider version is pinned</strong> (<code>~&gt; 3.0</code>), and <code>terraform init</code> writes the exact version and checksums to <code>.terraform.lock.hcl</code>, which goes in git. It’s the <code>uv.lock</code> of infrastructure. This run used Terraform 1.17.3, the kubernetes provider 3.6.0 and the helm provider 3.3.0.</li>
+<li><strong>The state lives in the cluster.</strong> The <code>kubernetes</code> backend stores each root’s state in a Secret and locks it with a Lease. It’s free and it locks, which is enough for this post. It also dies with the cluster, so a real setup keeps state somewhere else (an S3 bucket, for the AWS post).</li>
+</ul>
+</section>
+<section id="plan-then-apply" class="level2">
+<h2 class="anchored" data-anchor-id="plan-then-apply">Plan, then apply</h2>
+<pre><code>$ terraform plan -no-color -out=plan.bin
+...
+Plan: 5 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + url_in_cluster = "http://churn-api.churn-dev.svc.cluster.local"
+
+Saved the plan to: plan.bin
+$ terraform apply -no-color plan.bin
+...
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+$ kubectl get secrets -n terraform-state
+NAME                        TYPE     DATA   AGE
+tfstate-default-churn-dev   Opaque   1      12s</code></pre>
+<p>Saving the plan to a file and applying that file means what gets applied is exactly what was reviewed, even if the code or the cluster changes in between. The bundle CLI added the same thing recently (<code>bundle plan</code>, then <code>bundle deploy --plan</code>).</p>
+<p>A second <code>terraform plan</code> right away is the check that the code and the cluster agree:</p>
+<pre><code>No changes. Your infrastructure matches the configuration.</code></pre>
+</section>
+<section id="drift-someone-changes-the-cluster-by-hand" class="level2">
+<h2 class="anchored" data-anchor-id="drift-someone-changes-the-cluster-by-hand">Drift: someone changes the cluster by hand</h2>
+<p>Say a teammate fixes a memory problem at 2 a.m. with kubectl, and doesn’t tell anyone:</p>
+<pre><code>$ kubectl set resources deployment/churn-api -n churn-dev -c api --limits=memory=1Gi
+deployment.apps/churn-api resource requirements updated</code></pre>
+<p>The next plan finds it, and proposes to put the code’s value back:</p>
+<pre><code>$ terraform plan -no-color
+...
+  # module.churn_api.kubernetes_deployment_v1.api will be updated in-place
+  ~ resource "kubernetes_deployment_v1" "api" {
+...
+                      ~ resources {
+                          ~ limits   = {
+                              ~ "memory" = "1Gi" -&gt; "512Mi"
+                            }
+...
+Plan: 0 to add, 1 to change, 0 to destroy.</code></pre>
+<p>This is drift in the infrastructure sense: the real thing no longer matches the code. It’s a different problem from data drift, with a similar cure: detect it on a schedule (a nightly <code>terraform plan</code> that alerts when it isn’t empty), then decide. Either the code was right, and <code>apply</code> reverts the change, or the teammate was right, and the fix goes into the code through a pull request. Here I applied, and the limit went back to 512Mi.</p>
+<p><code>terraform plan -refresh-only</code> shows only what changed outside Terraform, without proposing anything. On this provider it also lists harmless noise: empty <code>annotations = {}</code> and <code>labels = {}</code> maps on every object, and a new <code>resource_version</code> on the autoscaler, which Kubernetes bumps on every status update. Reading a plan means learning which lines matter.</p>
+</section>
+<section id="where-terraform-and-the-autoscaler-fight" class="level2">
+<h2 class="anchored" data-anchor-id="where-terraform-and-the-autoscaler-fight">Where Terraform and the autoscaler fight</h2>
+<p>Under load, the autoscaler did its job and scaled dev to 3 pods. Then I ran a plan:</p>
+<pre><code>$ kubectl get hpa churn-api -n churn-dev
+NAME        REFERENCE              TARGETS          MINPODS   MAXPODS   REPLICAS   AGE
+churn-api   Deployment/churn-api   cpu: 1035%/60%   1         3         3          91s
+$ terraform plan -no-color
+...
+  # module.churn_api.kubernetes_deployment_v1.api will be updated in-place
+  ~ resource "kubernetes_deployment_v1" "api" {
+        id               = "churn-dev/churn-api"
+        # (1 unchanged attribute hidden)
+
+      ~ spec {
+          ~ replicas                  = "3" -&gt; "1"
+...
+Plan: 0 to add, 1 to change, 0 to destroy.</code></pre>
+<p>The code says 1 replica; the autoscaler says 3. An apply at that moment would cut the pods to one in the middle of the load, and the autoscaler would then scale it back up. Two controllers own the same field, and the fix is to give it to one of them:</p>
+<pre class="hcl"><code>  lifecycle {
+    ignore_changes = [spec[0].replicas] # the autoscaler owns the replica count after the first apply
+  }</code></pre>
+<p>Terraform sets the replica count when it creates the Deployment, and never again. With the load still running:</p>
+<pre><code>$ terraform plan -no-color
+...
+No changes. Your infrastructure matches the configuration.</code></pre>
+<p>The same question comes up with anything that changes itself at run time: autoscalers, operators, a model alias that a promotion gate moves. On Databricks, the bundle deploys the serving endpoint’s definition, but the <code>champion</code> alias is moved by <code>validate.py</code>, not by the bundle. Deciding which tool owns which field is part of the design.</p>
+</section>
+<section id="two-people-one-state" class="level2">
+<h2 class="anchored" data-anchor-id="two-people-one-state">Two people, one state</h2>
+<p>The state is the record of what exists. If two applies wrote it at once, it would end up wrong. So Terraform takes a lock first. In one terminal, I started an apply and left it at the “yes” prompt; in another, I ran a plan:</p>
+<pre><code>$ terraform plan -no-color
+
+Error: Error acquiring the state lock
+
+Error message: the state is already locked by another terraform client
+Lock Info:
+  ID:        0218bd06-f1a7-1c11-8987-ace2adce2186
+  Path:
+  Operation: OperationTypeApply
+  Who:       ATHOS\ap_da@athos
+  Version:   1.17.3
+  Created:   2026-12-15 19:38:51.2686514 +0000 UTC
+  Info:
+$ kubectl get leases -n terraform-state
+NAME                             HOLDER                                 AGE
+lock-tfstate-default-churn-dev   0218bd06-f1a7-1c11-8987-ace2adce2186   2m7s</code></pre>
+<p>The error names who holds the lock and since when. When the first apply ended, the Lease’s holder went back to empty, and the state was free again. In CI, this does the same job as the churn repo’s <code>concurrency</code> setting in GitHub Actions, one level lower: even two different pipelines can’t write the same state at once.</p>
+</section>
+<section id="prod-from-the-same-module" class="level2">
+<h2 class="anchored" data-anchor-id="prod-from-the-same-module">Prod, from the same module</h2>
+<pre><code>$ terraform apply -auto-approve -no-color
+...
+Apply complete! Resources: 5 added, 0 changed, 0 destroyed.
+$ kubectl get deploy,hpa -n churn-prod
+NAME                        READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/churn-api   2/2     2            2           8s
+
+NAME                                            REFERENCE              TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/churn-api   Deployment/churn-api   cpu: &lt;unknown&gt;/60%   2         6         2          1s
+$ kubectl get secrets -n terraform-state
+NAME                         TYPE     DATA   AGE
+tfstate-default-churn-dev    Opaque   1      7m35s
+tfstate-default-churn-prod   Opaque   1      11s</code></pre>
+<p>Two environments, two states, one module. Both answer for customer 12399:</p>
+<pre><code>$ kubectl logs curl
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-6bc7bb84c4-zvvcd"}
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-6bc7bb84c4-bzdcb"}</code></pre>
+</section>
+<section id="destroy" class="level2">
+<h2 class="anchored" data-anchor-id="destroy">Destroy</h2>
+<pre><code>$ terraform destroy -auto-approve -no-color
+...
+Plan: 0 to add, 0 to change, 5 to destroy.
+...
+module.churn_api.kubernetes_namespace_v1.this: Destruction complete after 7s
+Destroy complete! Resources: 5 destroyed.</code></pre>
+<p>Destroy removes exactly what the state lists, in the reverse order of the dependencies, and nothing else: the prod namespace stayed. On a laptop it saves memory. On a cloud account it’s the habit that keeps a weekend experiment from becoming a monthly bill, and the reason the AWS post will end with it too.</p>
+</section>
+<section id="in-ci" class="level2">
+<h2 class="anchored" data-anchor-id="in-ci">In CI</h2>
+<p>The repo runs <code>terraform fmt -check</code>, <code>terraform init -backend=false</code> and <code>terraform validate</code> for each of the three roots on every pull request (<code>.github/workflows/terraform.yml</code>). It doesn’t run <code>plan</code> or <code>apply</code>. The image needs the model files, which are built from data that isn’t in the repo, and the state lives in a cluster on my laptop. Plan-on-PR needs a cluster CI can reach and state CI can read, which is what the AWS post adds.</p>
+</section>
+<section id="what-i-can-answer-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-can-answer-now">What I can answer now</h2>
+<ul>
+<li><strong>How do you manage Terraform state for a team?</strong> Remote, locked and per environment: a backend that several people and CI can reach (here a Kubernetes Secret, on AWS an S3 bucket), a lock so two applies can’t overlap, and one state per environment so a mistake stays in its blast radius.</li>
+<li><strong>How do dev, staging and prod differ in your Terraform?</strong> Only in variables. One module holds the resources; each environment is a small root that calls it with its own names and sizes, the same way bundle targets work.</li>
+<li><strong>What is drift in IaC?</strong> The real infrastructure no longer matching the code, usually because of a manual change. <code>terraform plan</code> shows it; you either apply to revert it or move the change into the code.</li>
+<li><strong>What should Terraform not own?</strong> Fields that something else changes at run time, like a replica count under an autoscaler. Use <code>ignore_changes</code>, or Terraform and the controller will undo each other.</li>
+</ul>
+<p>Next in the series: what an engineer needs to know about LLMs, with tokens, cost and latency measured.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>terraform</category>
+  <category>kubernetes</category>
+  <category>llm</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-terraform/</guid>
+  <pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-terraform/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
 </item>
 <item>
   <title>From MLOps to LLMOps, part 0: every MLOps idea has a twin</title>
@@ -2003,7 +2306,7 @@ font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <p>The posts, in order:</p>
 <ol type="1">
 <li><a href="../2026-12-15-mlops-to-llmops-kubernetes/">Kubernetes, from a Databricks person’s view</a></li>
-<li>Terraform: Asset Bundles for the whole cloud</li>
+<li><a href="../2026-12-15-mlops-to-llmops-terraform/">Terraform, the bundle for everything else</a></li>
 <li>What an engineer needs to know about LLMs: tokens, cost, latency, structured output</li>
 <li>Retrieval with a vector database, from ingestion checks to a real answer</li>
 <li>Evals: the validation metric you have to design, and the gate that blocks a bad prompt</li>
@@ -14298,423 +14601,6 @@ font-style: inherit;">0.1</span>)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/</guid>
   <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/learning_rate.png" medium="image" type="image/png" height="108" width="144"/>
-</item>
-<item>
-  <title>Top 10 packages for data science, 2026 edition</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>In 2017 I wrote my <a href="../2017-02-21-top10-pacotes-para-data-science/">top 10 packages for data science</a>. Nine years later, some of them are still on my list, some were replaced by their successors, and some new ones changed the way I work. Here is the 2026 edition, plus a special mention for the packages of the GenAI era.</p>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/podium-2026.png" class="img-fluid"></p>
-<section id="purrr-vector-and-list-manipulation" class="level3">
-<h3 class="anchored" data-anchor-id="purrr-vector-and-list-manipulation"><a href="https://purrr.tidyverse.org/">10. purrr</a> (vector and list manipulation)</h3>
-<p>Still here, and still putting the <code>for</code> loop at risk of extinction. <code>map()</code> and friends apply functions over vectors and lists without i, j, k indices, and they are the natural way to work with <em>list-columns</em>. Since version 1.1, <code>in_parallel()</code> runs the same <code>map()</code> calls in parallel, too.</p>
-</section>
-<section id="tidymodels-statistical-modeling" class="level3">
-<h3 class="anchored" data-anchor-id="tidymodels-statistical-modeling"><a href="https://www.tidymodels.org/">9. tidymodels</a> (statistical modeling)</h3>
-<p><em>Replaces caret.</em> It was made by caret’s own author, Max Kuhn, as its successor. The pieces of the modeling process are separate packages that fit together: {rsample} for train/test splits and cross-validation, {recipes} for preprocessing, {parsnip} for one interface to many engines (glmnet, ranger, xgboost, lightgbm…), {tune} for hyperparameter tuning, and {yardstick} for metrics. Most posts on this blog with a model in them use it, like the <a href="../2026-11-20-xgboost-untuned-vs-tuned/">untuned vs tuned xgboost</a> one.</p>
-</section>
-<section id="quarto-reports" class="level3">
-<h3 class="anchored" data-anchor-id="quarto-reports"><a href="https://quarto.org/">8. Quarto</a> (reports)</h3>
-<p><em>Replaces knitr/rmarkdown.</em> Quarto is RMarkdown’s successor, from the same team. Same idea, write the analysis and let the tool make the pdf, word or html, but it works with R, Python and Julia alike, and it does websites, books, slides and dashboards out of the box. knitr is still under the hood when the code is R.</p>
-<p>PS: this blog is made with Quarto!</p>
-</section>
-<section id="mirai-async-and-parallel-computing" class="level3">
-<h3 class="anchored" data-anchor-id="mirai-async-and-parallel-computing"><a href="https://mirai.r-lib.org/">7. mirai</a> (async and parallel computing)</h3>
-<p><em>Replaces stringr.</em> {mirai} evaluates R code asynchronously and in parallel, on your laptop or spread across the machines of a cluster. It’s now an official cluster type in R’s own {parallel} package. Its best trick is that you rarely call it directly: it is the engine behind a lot of the R you already use.</p>
-<ul>
-<li>{purrr}: <code>map(x, in_parallel(f))</code> runs a <code>map()</code> in parallel.</li>
-<li>{shiny}: long computations run in the background (<code>ExtendedTask</code>) while the app stays responsive.</li>
-<li>{targets}: through {crew}, the steps of a pipeline run on parallel workers, locally or in the cloud.</li>
-<li>{promises}: any async R code can wait on a mirai.</li>
-</ul>
-<p>Parallel R used to mean choosing between a handful of frameworks with different rules. Now it’s mostly one engine, and it’s fast.</p>
-</section>
-<section id="lubridate-date-manipulation" class="level3">
-<h3 class="anchored" data-anchor-id="lubridate-date-manipulation"><a href="https://lubridate.tidyverse.org/">6. lubridate</a> (date manipulation)</h3>
-<p>Dates are still an endless source of headaches, and lubridate is still the cure: parsing, arithmetic, comparisons, rounding, time zones.</p>
-</section>
-<section id="shiny-web-apps" class="level3">
-<h3 class="anchored" data-anchor-id="shiny-web-apps"><a href="https://shiny.posit.co/">5. shiny</a> (web apps)</h3>
-<p>Web applications without html, css or javascript. Shiny is more mature than ever, with modern themes from {bslib}, and it now exists for Python too.</p>
-</section>
-<section id="targets-pipelines" class="level3">
-<h3 class="anchored" data-anchor-id="targets-pipelines"><a href="https://docs.ropensci.org/targets/">4. targets</a> (pipelines)</h3>
-<p><em>New on the list.</em> {targets} turns an analysis into a pipeline of steps that know their dependencies. Change one step and only what depends on it runs again; everything else is skipped. For projects with a long data preparation or slow models, it’s the difference between waiting hours and waiting seconds, and the results are reproducible by design.</p>
-</section>
-<section id="tidyverse-data-manipulation" class="level3">
-<h3 class="anchored" data-anchor-id="tidyverse-data-manipulation"><a href="https://www.tidyverse.org/">3. tidyverse</a> (data manipulation)</h3>
-<p><em>Replaces dplyr (3rd) and tidyr (4th).</em> In 2017 they were two separate medals. Today <code>library(tidyverse)</code> loads them together with ggplot2, readr, tibble, purrr, stringr, forcats and lubridate, and that’s how most people use them. dplyr’s verbs (<code>filter()</code>, <code>arrange()</code>, <code>select()</code>, <code>distinct()</code>, <code>mutate()</code>, <code>summarise()</code>) are the same, now with <code>.by</code> for grouping in one line, and tidyr’s <code>gather()</code>/<code>spread()</code> became <code>pivot_longer()</code>/<code>pivot_wider()</code>.</p>
-</section>
-<section id="ggplot2-visualization" class="level3">
-<h3 class="anchored" data-anchor-id="ggplot2-visualization"><a href="https://ggplot2.tidyverse.org/">2. ggplot2</a> (visualization)</h3>
-<p>Still the silver medal and still the most famous R package. The <a href="https://vita.had.co.nz/papers/layered-grammar.pdf">grammar of graphics</a> is as useful as ever, and the ecosystem around it ({patchwork}, {gganimate}, {ggiraph} and many more) keeps growing. A must in any data scientist’s toolbox.</p>
-</section>
-<section id="torch-deep-learning" class="level3">
-<h3 class="anchored" data-anchor-id="torch-deep-learning"><a href="https://torch.mlverse.org/">1. torch</a> (deep learning)</h3>
-<p><em>Replaces magrittr.</em> The pipe was my gold medal in 2017. It won so completely that base R has had its own pipe, <code>|&gt;</code>, since R 4.1, so magrittr retires from the list with honors.</p>
-<p>The gold medal now goes to {torch}: deep learning in R, built directly on the C++ library behind PyTorch (LibTorch), without Python. Tensors on the GPU, automatic differentiation and neural network modules, with an R interface. Automatic differentiation alone makes it worth learning: any model you can write as a function, you can fit with gradient descent. A few posts on this blog use it, like <a href="../2021-02-04-simple-audio-classification-with-torch/">simple audio classification</a> and the <a href="../2026-11-20-learning-rate/">learning rate</a> one.</p>
-</section>
-<section id="honorable-mentions" class="level3">
-<h3 class="anchored" data-anchor-id="honorable-mentions">Honorable mentions</h3>
-<ul>
-<li><strong>keras3</strong> (deep learning with a high-level API)</li>
-<li><strong>torchvision</strong> (images, datasets and pretrained models for torch)</li>
-<li><strong>forcats</strong> (factor utilities)</li>
-<li><strong>Rcpp</strong> (R to C++)</li>
-<li><strong>FactoMineR</strong> (multivariate analysis)</li>
-<li><strong>DBI</strong> (database connection)</li>
-<li><strong>httr2/xml2/rvest</strong> (web tools)</li>
-<li><strong>janitor</strong> (data cleaning for modeling)</li>
-<li><strong>roxygen2</strong> (R package creation)</li>
-<li><strong>devtools/usethis</strong> (package development tools)</li>
-<li><strong>htmlwidgets</strong> (integration between R and JavaScript libraries)</li>
-<li><strong>leaflet</strong> (interactive maps)</li>
-</ul>
-</section>
-<section id="special-mention-the-genai-era" class="level3">
-<h3 class="anchored" data-anchor-id="special-mention-the-genai-era">Special mention: the GenAI era</h3>
-<p>LLMs, RAG and agents arrived in R too, and a new family of packages came with them:</p>
-<ul>
-<li><a href="https://ellmer.tidyverse.org/"><strong>ellmer</strong></a>: chat with LLMs from many providers (Claude, OpenAI, Gemini, local models via Ollama and more), with streaming, tool calling and structured data extraction.</li>
-<li><a href="https://ragnar.tidyverse.org/"><strong>ragnar</strong></a>: Retrieval-Augmented Generation (RAG) workflows. Reads documents, splits them into chunks, generates embeddings, stores them and retrieves the relevant ones for the LLM.</li>
-<li><a href="https://posit-dev.github.io/mcptools/"><strong>mcptools</strong></a>: the Model Context Protocol (MCP) for R. Serve R functions as tools for apps like Claude Desktop and Claude Code, or use other MCP servers’ tools from R.</li>
-<li><a href="https://posit-dev.github.io/btw/"><strong>btw</strong></a>: describes your R objects, workspace and package documentation in a format LLMs understand.</li>
-<li><a href="https://vitals.tidyverse.org/"><strong>vitals</strong></a>: evaluates LLM-based products, an R port of Python’s Inspect framework.</li>
-<li><a href="https://posit-dev.github.io/shinychat/"><strong>shinychat</strong></a> and <a href="https://posit-dev.github.io/querychat/"><strong>querychat</strong></a>: a chat interface for Shiny apps, and a chat that turns users’ questions into SQL queries over your data.</li>
-</ul>
-<p>I’m still discovering and learning this whole new world. But it’s as sure as the sunrise that it’s here to stay.</p>
-</section>
-<section id="what-the-downloads-say" class="level2">
-<h2 class="anchored" data-anchor-id="what-the-downloads-say">What the downloads say</h2>
-<p>A top 10 is a matter of taste, but the download counts are data. The CRAN logs of Posit’s mirror are public, so here are the 2017 list and the 2026 list, with downloads in the month before each post.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyverse)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">options</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">knitr.kable.NA =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">""</span>)</span>
-<span id="cb1-3"></span>
-<span id="cb1-4">downloads <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(pkgs, from, to) {</span>
-<span id="cb1-5">  url <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">str_glue</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"https://cranlogs.r-pkg.org/downloads/total/{from}:{to}/{str_flatten(pkgs, ',')}"</span>)</span>
-<span id="cb1-6">  jsonlite<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fromJSON</span>(url) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(package, downloads)</span>
-<span id="cb1-7">}</span>
-<span id="cb1-8"></span>
-<span id="cb1-9">top_2017 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"magrittr"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"ggplot2"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"dplyr"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tidyr"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"shiny"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lubridate"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"stringr"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"rmarkdown"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"caret"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"purrr"</span>)</span>
-<span id="cb1-10">top_2026 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"torch"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"ggplot2"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tidyverse"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"targets"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"shiny"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lubridate"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"mirai"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"quarto"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tidymodels"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"purrr"</span>)</span>
-<span id="cb1-11"></span>
-<span id="cb1-12">pkgs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">union</span>(top_2017, top_2026)</span>
-<span id="cb1-13"></span>
-<span id="cb1-14"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bind_rows</span>(</span>
-<span id="cb1-15">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">feb_2017 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">downloads</span>(pkgs, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"2017-01-21"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"2017-02-20"</span>),</span>
-<span id="cb1-16">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">nov_2026 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">downloads</span>(pkgs, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"2026-10-20"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"2026-11-18"</span>),</span>
-<span id="cb1-17">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.id =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"month"</span></span>
-<span id="cb1-18">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb1-19">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">pivot_wider</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">names_from =</span> month, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">values_from =</span> downloads) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb1-20">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb1-21">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">feb_2017 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">na_if</span>(feb_2017, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>), <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># torch, targets, tidymodels, quarto and mirai didn't exist yet</span></span>
-<span id="cb1-22">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">rank_2017 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">match</span>(package, top_2017),</span>
-<span id="cb1-23">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">rank_2026 =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">match</span>(package, top_2026)</span>
-<span id="cb1-24">  ) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb1-25">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(rank_2026, rank_2017) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb1-26">  knitr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kable</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">format.args =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">list</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">big.mark =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">","</span>))</span></code></pre></div></div>
-<div class="cell-output-display">
-<table class="caption-top table table-sm table-striped small">
-<thead>
-<tr class="header">
-<th style="text-align: left;">package</th>
-<th style="text-align: right;">feb_2017</th>
-<th style="text-align: right;">nov_2026</th>
-<th style="text-align: right;">rank_2017</th>
-<th style="text-align: right;">rank_2026</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">torch</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">43,751</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">1</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">ggplot2</td>
-<td style="text-align: right;">437,680</td>
-<td style="text-align: right;">2,115,852</td>
-<td style="text-align: right;">2</td>
-<td style="text-align: right;">2</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">tidyverse</td>
-<td style="text-align: right;">49,273</td>
-<td style="text-align: right;">864,499</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">3</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">targets</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">12,599</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">4</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">shiny</td>
-<td style="text-align: right;">148,314</td>
-<td style="text-align: right;">919,605</td>
-<td style="text-align: right;">5</td>
-<td style="text-align: right;">5</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">lubridate</td>
-<td style="text-align: right;">91,281</td>
-<td style="text-align: right;">602,683</td>
-<td style="text-align: right;">6</td>
-<td style="text-align: right;">6</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">mirai</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">41,213</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">7</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">quarto</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">56,386</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">8</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">tidymodels</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">98,256</td>
-<td style="text-align: right;"></td>
-<td style="text-align: right;">9</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">purrr</td>
-<td style="text-align: right;">63,867</td>
-<td style="text-align: right;">1,205,141</td>
-<td style="text-align: right;">10</td>
-<td style="text-align: right;">10</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">magrittr</td>
-<td style="text-align: right;">355,815</td>
-<td style="text-align: right;">1,688,325</td>
-<td style="text-align: right;">1</td>
-<td style="text-align: right;"></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">dplyr</td>
-<td style="text-align: right;">296,973</td>
-<td style="text-align: right;">1,754,169</td>
-<td style="text-align: right;">3</td>
-<td style="text-align: right;"></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">tidyr</td>
-<td style="text-align: right;">144,913</td>
-<td style="text-align: right;">1,106,347</td>
-<td style="text-align: right;">4</td>
-<td style="text-align: right;"></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">stringr</td>
-<td style="text-align: right;">342,351</td>
-<td style="text-align: right;">1,187,180</td>
-<td style="text-align: right;">7</td>
-<td style="text-align: right;"></td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">rmarkdown</td>
-<td style="text-align: right;">208,673</td>
-<td style="text-align: right;">1,371,005</td>
-<td style="text-align: right;">8</td>
-<td style="text-align: right;"></td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">caret</td>
-<td style="text-align: right;">87,426</td>
-<td style="text-align: right;">132,869</td>
-<td style="text-align: right;">9</td>
-<td style="text-align: right;"></td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<p>A few things stand out:</p>
-<ul>
-<li>ggplot2 is the most downloaded package on CRAN that you’d install on purpose. Only rlang, a low-level dependency of almost everything, beats it.</li>
-<li>magrittr still has more than 1.6 million downloads a month, mostly as a dependency of other packages, even with the native pipe in base R.</li>
-<li>torch, mirai and targets are far from the top in downloads. They’re on my list because of what they do for my work, not because everyone uses them (yet).</li>
-<li>Quarto is a command-line tool, not an R package. The <code>quarto</code> R package only calls it, so its downloads say little about how many people use Quarto.</li>
-</ul>
-<p>These numbers only count Posit’s CRAN mirror, so they are a sample, not the whole picture.</p>
-<p>What about you, do you agree? Tell me which packages live in your heart! =)</p>
-
-
-</section>
-
- ]]></description>
-  <category>top 10</category>
-  <category>packages</category>
-  <category>r</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/</guid>
-  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-top10-packages-2026/podium-2026.png" medium="image" type="image/png" height="81" width="144"/>
 </item>
 </channel>
 </rss>

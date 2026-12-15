@@ -679,7 +679,7 @@ churn-api   Deployment/churn-api   cpu: 3%/60%     2         6         2        
 <li><strong>Requests or limits?</strong> Requests are reserved and drive scheduling and autoscaling. Limits are a ceiling; going over the memory limit gets the container killed (<code>OOMKilled</code>, exit code 137). Set both from measured use.</li>
 <li><strong>How do you autoscale an inference service?</strong> With an HPA on a metric that tracks load. CPU works for a small model like this one. For LLMs, queue depth or requests in flight.</li>
 </ul>
-<p>Next in the series: Terraform, the Asset Bundle for everything outside Databricks.</p>
+<p>Next in the series: <a href="../2026-12-15-mlops-to-llmops-terraform/">Terraform, the bundle for everything else</a>.</p>
 
 
 </section>

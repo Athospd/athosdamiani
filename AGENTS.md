@@ -40,6 +40,13 @@ These notes are for every coding agent, and `CLAUDE.md` imports them for Claude 
 - Before using a PNG, check that no text overflows a panel or runs into a border, and that arrows read as arrows.
 - Headless Edge is unreliable on this machine. Use Chrome.
 
+## Animations and videos: manim (from 2026-12-15)
+
+- The owner's choice: animations made for this site and its companion videos use **manim (3b1b's manimgl)** in the house look, not matplotlib. The pipeline lives outside this repo, in `C:\Users\ap_da\Videos\chopper-transformer\source\` (the first video made this way), and is documented in `~/.claude/skills/youtube-channel/manim.md`.
+- `brand.py` holds the site's palette, fonts (IBM Plex Mono and Silkscreen, registered from `fonts/`), the dot-grid background and helpers (`txt`, `pix`, `box`, `node`). Reuse it, so a post's animation and the video match the site.
+- Run it with that folder's venv (`chopper-transformer\.venv`, manimgl 1.7.2; ffmpeg in `chopper-transformer\bin`; LaTeX from TinyTeX). Don't move or rename the folder: the venv breaks.
+- A post that shows an animation embeds a frame (PNG) or a short clip made by a `_`-prefixed script in the post folder, with a comment at the top saying how to regenerate it, like the thumbnails. Static diagrams and thumbnails stay as SVG + headless Chrome (above).
+
 ## Site pages
 
 - `projects.qmd`: a definition list per section. Each entry is `**[name](repo)**` followed by a `: description` line. Keep descriptions **under 300 characters**. Put extra links, such as a video or a post, at the end of the description line (`[▶ Watch the video](…)`).

@@ -274,4 +274,4 @@ On Databricks, "scale to zero" and the workload size are two settings on the end
 - **Requests or limits?** Requests are reserved and drive scheduling and autoscaling. Limits are a ceiling; going over the memory limit gets the container killed (`OOMKilled`, exit code 137). Set both from measured use.
 - **How do you autoscale an inference service?** With an HPA on a metric that tracks load. CPU works for a small model like this one. For LLMs, queue depth or requests in flight.
 
-Next in the series: Terraform, the Asset Bundle for everything outside Databricks.
+Next in the series: [Terraform, the bundle for everything else](../2026-12-15-mlops-to-llmops-terraform/).

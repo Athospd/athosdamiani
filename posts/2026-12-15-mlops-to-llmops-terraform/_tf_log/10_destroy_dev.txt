@@ -1,0 +1,345 @@
+$ terraform destroy -auto-approve -no-color
+module.churn_api.kubernetes_namespace_v1.this: Refreshing state... [id=churn-dev]
+module.churn_api.kubernetes_config_map_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_service_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_deployment_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_horizontal_pod_autoscaler_v2.api: Refreshing state... [id=churn-dev/churn-api]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  - destroy
+
+Terraform will perform the following actions:
+
+  # module.churn_api.kubernetes_config_map_v1.api will be destroyed
+  - resource "kubernetes_config_map_v1" "api" {
+      - binary_data = {} -> null
+      - data        = {
+          - "ARTIFACTS_DIR" = "/app/artifacts"
+        } -> null
+      - id          = "churn-dev/churn-api" -> null
+      - immutable   = false -> null
+
+      - metadata {
+          - annotations      = {} -> null
+          - generation       = 0 -> null
+          - labels           = {} -> null
+          - name             = "churn-api" -> null
+          - namespace        = "churn-dev" -> null
+          - resource_version = "729" -> null
+          - uid              = "9b42c08e-3bea-4008-b09e-0cf5e554db6a" -> null
+            # (1 unchanged attribute hidden)
+        }
+    }
+
+  # module.churn_api.kubernetes_deployment_v1.api will be destroyed
+  - resource "kubernetes_deployment_v1" "api" {
+      - id               = "churn-dev/churn-api" -> null
+      - wait_for_rollout = true -> null
+
+      - metadata {
+          - annotations      = {} -> null
+          - generation       = 4 -> null
+          - labels           = {
+              - "app" = "churn-api"
+            } -> null
+          - name             = "churn-api" -> null
+          - namespace        = "churn-dev" -> null
+          - resource_version = "1100" -> null
+          - uid              = "b6a46f27-e375-4c27-9f73-9ed9d2d4f5e6" -> null
+            # (1 unchanged attribute hidden)
+        }
+
+      - spec {
+          - min_ready_seconds         = 0 -> null
+          - paused                    = false -> null
+          - progress_deadline_seconds = 600 -> null
+          - replicas                  = "3" -> null
+          - revision_history_limit    = 10 -> null
+
+          - selector {
+              - match_labels = {
+                  - "app" = "churn-api"
+                } -> null
+            }
+
+          - strategy {
+              - type = "RollingUpdate" -> null
+
+              - rolling_update {
+                  - max_surge       = "1" -> null
+                  - max_unavailable = "0" -> null
+                }
+            }
+
+          - template {
+              - metadata {
+                  - annotations      = {} -> null
+                  - generation       = 0 -> null
+                  - labels           = {
+                      - "app" = "churn-api"
+                    } -> null
+                    name             = null
+                    # (4 unchanged attributes hidden)
+                }
+              - spec {
+                  - active_deadline_seconds          = 0 -> null
+                  - automount_service_account_token  = true -> null
+                  - dns_policy                       = "ClusterFirst" -> null
+                  - enable_service_links             = true -> null
+                  - host_ipc                         = false -> null
+                  - host_network                     = false -> null
+                  - host_pid                         = false -> null
+                  - node_selector                    = {} -> null
+                  - restart_policy                   = "Always" -> null
+                  - scheduler_name                   = "default-scheduler" -> null
+                  - share_process_namespace          = false -> null
+                  - termination_grace_period_seconds = 30 -> null
+                    # (6 unchanged attributes hidden)
+
+                  - container {
+                      - args                       = [] -> null
+                      - command                    = [] -> null
+                      - image                      = "churn-api:0.1.0" -> null
+                      - image_pull_policy          = "IfNotPresent" -> null
+                      - name                       = "api" -> null
+                      - stdin                      = false -> null
+                      - stdin_once                 = false -> null
+                      - termination_message_path   = "/dev/termination-log" -> null
+                      - termination_message_policy = "File" -> null
+                      - tty                        = false -> null
+                        # (2 unchanged attributes hidden)
+
+                      - env_from {
+                            # (1 unchanged attribute hidden)
+
+                          - config_map_ref {
+                              - name     = "churn-api" -> null
+                              - optional = false -> null
+                            }
+                        }
+
+                      - liveness_probe {
+                          - failure_threshold     = 3 -> null
+                          - initial_delay_seconds = 10 -> null
+                          - period_seconds        = 10 -> null
+                          - success_threshold     = 1 -> null
+                          - timeout_seconds       = 1 -> null
+
+                          - http_get {
+                              - path   = "/healthz" -> null
+                              - port   = "8000" -> null
+                              - scheme = "HTTP" -> null
+                                # (1 unchanged attribute hidden)
+                            }
+                        }
+
+                      - port {
+                          - container_port = 8000 -> null
+                          - host_port      = 0 -> null
+                            name           = null
+                          - protocol       = "TCP" -> null
+                            # (1 unchanged attribute hidden)
+                        }
+
+                      - readiness_probe {
+                          - failure_threshold     = 3 -> null
+                          - initial_delay_seconds = 0 -> null
+                          - period_seconds        = 5 -> null
+                          - success_threshold     = 1 -> null
+                          - timeout_seconds       = 1 -> null
+
+                          - http_get {
+                              - path   = "/ready" -> null
+                              - port   = "8000" -> null
+                              - scheme = "HTTP" -> null
+                                # (1 unchanged attribute hidden)
+                            }
+                        }
+
+                      - resources {
+                          - limits   = {
+                              - "memory" = "512Mi"
+                            } -> null
+                          - requests = {
+                              - "cpu"    = "100m"
+                              - "memory" = "256Mi"
+                            } -> null
+                        }
+                    }
+                }
+            }
+        }
+
+      - timeouts {
+          - create = "3m" -> null
+          - update = "3m" -> null
+        }
+    }
+
+  # module.churn_api.kubernetes_horizontal_pod_autoscaler_v2.api will be destroyed
+  - resource "kubernetes_horizontal_pod_autoscaler_v2" "api" {
+      - id = "churn-dev/churn-api" -> null
+
+      - metadata {
+          - annotations      = {} -> null
+          - generation       = 1 -> null
+          - labels           = {} -> null
+          - name             = "churn-api" -> null
+          - namespace        = "churn-dev" -> null
+          - resource_version = "1294" -> null
+          - uid              = "a21f7158-27ec-4c52-9820-0714ff94dadd" -> null
+            # (1 unchanged attribute hidden)
+        }
+
+      - spec {
+          - max_replicas                      = 3 -> null
+          - min_replicas                      = 1 -> null
+          - target_cpu_utilization_percentage = 0 -> null
+
+          - behavior {
+              - scale_down {
+                  - select_policy                = "Max" -> null
+                  - stabilization_window_seconds = 0 -> null
+
+                  - policy {
+                      - period_seconds = 15 -> null
+                      - type           = "Percent" -> null
+                      - value          = 100 -> null
+                    }
+                }
+              - scale_up {
+                  - select_policy                = "Max" -> null
+                  - stabilization_window_seconds = 0 -> null
+
+                  - policy {
+                      - period_seconds = 15 -> null
+                      - type           = "Pods" -> null
+                      - value          = 4 -> null
+                    }
+                  - policy {
+                      - period_seconds = 15 -> null
+                      - type           = "Percent" -> null
+                      - value          = 100 -> null
+                    }
+                }
+            }
+
+          - metric {
+              - type = "Resource" -> null
+
+              - resource {
+                  - name = "cpu" -> null
+
+                  - target {
+                      - average_utilization = 60 -> null
+                      - type                = "Utilization" -> null
+                        # (2 unchanged attributes hidden)
+                    }
+                }
+            }
+
+          - scale_target_ref {
+              - api_version = "apps/v1" -> null
+              - kind        = "Deployment" -> null
+              - name        = "churn-api" -> null
+            }
+        }
+    }
+
+  # module.churn_api.kubernetes_namespace_v1.this will be destroyed
+  - resource "kubernetes_namespace_v1" "this" {
+      - id                               = "churn-dev" -> null
+      - wait_for_default_service_account = false -> null
+
+      - metadata {
+          - generation       = 0 -> null
+          - name             = "churn-dev" -> null
+          - resource_version = "726" -> null
+          - uid              = "a6e4e75c-6c15-4a3c-900e-2e7707754224" -> null
+        }
+    }
+
+  # module.churn_api.kubernetes_service_v1.api will be destroyed
+  - resource "kubernetes_service_v1" "api" {
+      - id                     = "churn-dev/churn-api" -> null
+      - status                 = [
+          - {
+              - load_balancer = [
+                  - {
+                      - ingress = []
+                    },
+                ]
+            },
+        ] -> null
+      - wait_for_load_balancer = true -> null
+
+      - metadata {
+          - annotations      = {} -> null
+          - generation       = 0 -> null
+          - labels           = {} -> null
+          - name             = "churn-api" -> null
+          - namespace        = "churn-dev" -> null
+          - resource_version = "731" -> null
+          - uid              = "f69390e4-4a82-4e32-b6a8-7859610b550a" -> null
+            # (1 unchanged attribute hidden)
+        }
+
+      - spec {
+          - allocate_load_balancer_node_ports = true -> null
+          - cluster_ip                        = "10.96.77.222" -> null
+          - cluster_ips                       = [
+              - "10.96.77.222",
+            ] -> null
+          - external_ips                      = [] -> null
+          - health_check_node_port            = 0 -> null
+          - internal_traffic_policy           = "Cluster" -> null
+          - ip_families                       = [
+              - "IPv4",
+            ] -> null
+          - ip_family_policy                  = "SingleStack" -> null
+          - load_balancer_source_ranges       = [] -> null
+          - publish_not_ready_addresses       = false -> null
+          - selector                          = {
+              - "app" = "churn-api"
+            } -> null
+          - session_affinity                  = "None" -> null
+          - type                              = "ClusterIP" -> null
+            # (4 unchanged attributes hidden)
+
+          - port {
+                name         = null
+              - node_port    = 0 -> null
+              - port         = 80 -> null
+              - protocol     = "TCP" -> null
+              - target_port  = "8000" -> null
+                # (1 unchanged attribute hidden)
+            }
+        }
+    }
+
+Plan: 0 to add, 0 to change, 5 to destroy.
+
+Changes to Outputs:
+  - url_in_cluster = "http://churn-api.churn-dev.svc.cluster.local" -> null
+module.churn_api.kubernetes_service_v1.api: Destroying... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_horizontal_pod_autoscaler_v2.api: Destroying... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_horizontal_pod_autoscaler_v2.api: Destruction complete after 0s
+module.churn_api.kubernetes_deployment_v1.api: Destroying... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_service_v1.api: Destruction complete after 0s
+module.churn_api.kubernetes_deployment_v1.api: Destruction complete after 0s
+module.churn_api.kubernetes_config_map_v1.api: Destroying... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_config_map_v1.api: Destruction complete after 0s
+module.churn_api.kubernetes_namespace_v1.this: Destroying... [id=churn-dev]
+module.churn_api.kubernetes_namespace_v1.this: Destruction complete after 7s
+
+Destroy complete! Resources: 5 destroyed.
+$ kubectl get ns
+NAME                 STATUS   AGE
+churn-prod           Active   26s
+default              Active   9m40s
+kube-node-lease      Active   9m40s
+kube-public          Active   9m40s
+kube-system          Active   9m40s
+local-path-storage   Active   9m34s
+terraform-state      Active   8m27s

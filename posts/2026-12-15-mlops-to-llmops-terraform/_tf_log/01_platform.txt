@@ -1,0 +1,79 @@
+# infra/platform
+$ terraform apply -auto-approve -no-color
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # helm_release.metrics_server will be created
+  + resource "helm_release" "metrics_server" {
+      + atomic                     = false
+      + chart                      = "metrics-server"
+      + cleanup_on_fail            = false
+      + create_namespace           = false
+      + dependency_update          = false
+      + disable_crd_hooks          = false
+      + disable_openapi_validation = false
+      + disable_webhooks           = false
+      + force_update               = false
+      + id                         = (known after apply)
+      + lint                       = false
+      + max_history                = 0
+      + metadata                   = (known after apply)
+      + name                       = "metrics-server"
+      + namespace                  = "kube-system"
+      + pass_credentials           = false
+      + recreate_pods              = false
+      + render_subchart_notes      = true
+      + replace                    = false
+      + repository                 = "https://kubernetes-sigs.github.io/metrics-server/"
+      + reset_values               = false
+      + reuse_values               = false
+      + set                        = [
+          + {
+              + name  = "args"
+              + value = "{--kubelet-insecure-tls}"
+                # (1 unchanged attribute hidden)
+            },
+        ]
+      + set_wo                     = (write-only attribute)
+      + skip_crds                  = false
+      + status                     = "deployed"
+      + take_ownership             = false
+      + timeout                    = 300
+      + upgrade_install            = false
+      + verify                     = false
+      + version                    = "3.14.0"
+      + wait                       = true
+      + wait_for_jobs              = false
+    }
+
+  # kubernetes_namespace_v1.state will be created
+  + resource "kubernetes_namespace_v1" "state" {
+      + id                               = (known after apply)
+      + wait_for_default_service_account = false
+
+      + metadata {
+          + generation       = (known after apply)
+          + name             = "terraform-state"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+kubernetes_namespace_v1.state: Creating...
+kubernetes_namespace_v1.state: Creation complete after 0s [id=terraform-state]
+helm_release.metrics_server: Creating...
+helm_release.metrics_server: Still creating... [00m10s elapsed]
+helm_release.metrics_server: Still creating... [00m20s elapsed]
+helm_release.metrics_server: Creation complete after 26s [id=metrics-server]
+
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+$ kubectl top nodes
+error: Metrics API not available
+$ kubectl top nodes   # a minute later
+NAME                  CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)   
+churn-control-plane   275m         1%       695Mi           2%          

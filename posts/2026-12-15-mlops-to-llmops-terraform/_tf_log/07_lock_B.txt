@@ -1,0 +1,24 @@
+# terminal A: terraform apply is waiting for 'yes', holding the lock
+# terminal B:
+$ terraform plan -no-color
+
+Error: Error acquiring the state lock
+
+Error message: the state is already locked by another terraform client
+Lock Info:
+  ID:        0218bd06-f1a7-1c11-8987-ace2adce2186
+  Path:      
+  Operation: OperationTypeApply
+  Who:       ATHOS\ap_da@athos
+  Version:   1.17.3
+  Created:   2026-12-15 19:38:51.2686514 +0000 UTC
+  Info:      
+
+
+Terraform acquires a state lock to protect the state from being written
+by multiple users at the same time. Please resolve the issue above and try
+again. For most commands, you can disable locking with the "-lock=false"
+flag, but this is not recommended.
+$ kubectl get leases -n terraform-state
+NAME                             HOLDER                                 AGE
+lock-tfstate-default-churn-dev   0218bd06-f1a7-1c11-8987-ace2adce2186   2m7s

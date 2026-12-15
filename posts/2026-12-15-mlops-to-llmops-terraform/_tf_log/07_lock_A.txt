@@ -1,0 +1,39 @@
+module.churn_api.kubernetes_namespace_v1.this: Refreshing state... [id=churn-dev]
+module.churn_api.kubernetes_config_map_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_service_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_deployment_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_horizontal_pod_autoscaler_v2.api: Refreshing state... [id=churn-dev/churn-api]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+-/+ destroy and then create replacement
+
+Terraform will perform the following actions:
+
+  # module.churn_api.kubernetes_config_map_v1.api will be replaced, as requested
+-/+ resource "kubernetes_config_map_v1" "api" {
+      - binary_data = {} -> null
+      ~ id          = "churn-dev/churn-api" -> (known after apply)
+      - immutable   = false -> null
+        # (1 unchanged attribute hidden)
+
+      ~ metadata {
+          - annotations      = {} -> null
+          ~ generation       = 0 -> (known after apply)
+          - labels           = {} -> null
+            name             = "churn-api"
+          ~ resource_version = "729" -> (known after apply)
+          ~ uid              = "9b42c08e-3bea-4008-b09e-0cf5e554db6a" -> (known after apply)
+            # (2 unchanged attributes hidden)
+        }
+    }
+
+Plan: 1 to add, 0 to change, 1 to destroy.
+
+Do you want to perform these actions?
+  Terraform will perform the actions described above.
+  Only 'yes' will be accepted to approve.
+
+  Enter a value: 
+Error: error asking for approval: EOF
+

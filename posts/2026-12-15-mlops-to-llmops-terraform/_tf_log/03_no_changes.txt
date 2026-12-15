@@ -1,0 +1,11 @@
+$ terraform plan -no-color
+module.churn_api.kubernetes_namespace_v1.this: Refreshing state... [id=churn-dev]
+module.churn_api.kubernetes_config_map_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_service_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_deployment_v1.api: Refreshing state... [id=churn-dev/churn-api]
+module.churn_api.kubernetes_horizontal_pod_autoscaler_v2.api: Refreshing state... [id=churn-dev/churn-api]
+
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.

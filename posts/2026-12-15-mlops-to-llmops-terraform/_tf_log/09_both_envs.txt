@@ -1,0 +1,4 @@
+$ kubectl run curl --restart=Never --image=curlimages/curl:8.17.0 -- sh -c 'curl -s churn-api.churn-dev/predict/12399; echo; curl -s churn-api.churn-prod/predict/12399; echo'
+$ kubectl logs curl
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-6bc7bb84c4-zvvcd"}
+{"customer_id":12399,"snapshot_date":"2011-09-01","p_churn":0.3896,"pod":"churn-api-6bc7bb84c4-bzdcb"}

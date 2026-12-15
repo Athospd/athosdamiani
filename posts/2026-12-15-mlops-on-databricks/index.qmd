@@ -102,7 +102,7 @@ check(f"no invoices dated in the future ({future})", future == 0)
 
 The previous count comes from `silver.load_counts`, a small table the check appends to after every successful run. A second check after the features makes sure the gold table has exactly one row per customer and snapshot. One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.
 
-The chapter also covers what the repo doesn't build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).
+[Chapter 2 of the video](https://www.youtube.com/watch?v=MWecQK2ygQQ&t=87s) also covers what the repo doesn't build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).
 
 ## Features, correct in time
 

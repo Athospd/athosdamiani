@@ -1,0 +1,52 @@
+$ kind delete cluster --name churn
+Deleting cluster "churn" ...
+Deleted nodes: ["churn-control-plane"]
+$ kind create cluster --name churn
+Creating cluster "churn" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-churn"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-churn
+
+Have a nice day! 👋
+$ kind load docker-image churn-api:0.1.0 --name churn
+Image: "churn-api:0.1.0" with ID "sha256:c90af6cba3f97b0afd16057bfbc980824add5b1fc9642541490a4e25faf1bff8" not yet present on node "churn-control-plane", loading...
+$ kubectl get all -A
+NAMESPACE            NAME                                              READY   STATUS    RESTARTS   AGE
+kube-system          pod/coredns-559f6c778d-gtf2d                      1/1     Running   0          20s
+kube-system          pod/coredns-559f6c778d-zgsgs                      1/1     Running   0          20s
+kube-system          pod/etcd-churn-control-plane                      1/1     Running   0          28s
+kube-system          pod/kindnet-tcgvk                                 1/1     Running   0          20s
+kube-system          pod/kube-apiserver-churn-control-plane            1/1     Running   0          28s
+kube-system          pod/kube-controller-manager-churn-control-plane   1/1     Running   0          28s
+kube-system          pod/kube-proxy-hq4m4                              1/1     Running   0          20s
+kube-system          pod/kube-scheduler-churn-control-plane            1/1     Running   0          28s
+local-path-storage   pod/local-path-provisioner-75f7fc7dc5-9bp4t       1/1     Running   0          20s
+
+NAMESPACE     NAME                 TYPE        CLUSTER-IP   EXTERNAL-IP   PORT(S)                  AGE
+default       service/kubernetes   ClusterIP   10.96.0.1    <none>        443/TCP                  29s
+kube-system   service/kube-dns     ClusterIP   10.96.0.10   <none>        53/UDP,53/TCP,9153/TCP   28s
+
+NAMESPACE     NAME                        DESIRED   CURRENT   READY   UP-TO-DATE   AVAILABLE   NODE SELECTOR            AGE
+kube-system   daemonset.apps/kindnet      1         1         1       1            1           kubernetes.io/os=linux   25s
+kube-system   daemonset.apps/kube-proxy   1         1         1       1            1           kubernetes.io/os=linux   28s
+
+NAMESPACE            NAME                                     READY   UP-TO-DATE   AVAILABLE   AGE
+kube-system          deployment.apps/coredns                  2/2     2            2           28s
+local-path-storage   deployment.apps/local-path-provisioner   1/1     1            1           24s
+
+NAMESPACE            NAME                                                DESIRED   CURRENT   READY   AGE
+kube-system          replicaset.apps/coredns-559f6c778d                  2         2         2       20s
+local-path-storage   replicaset.apps/local-path-provisioner-75f7fc7dc5   1         1         1       20s

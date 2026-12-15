@@ -34,12 +34,10 @@
 <h2 class="anchored" data-anchor-id="the-map">The map</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=0s">▶ Chapter 1</a></p>
 <p>The road: ingest the data, check it, turn it into features, train and track models, register the best one, promote it, serve it, watch it. Monitoring feeds back into training, so it’s a loop, not a line.</p>
-<p>In the repo, the road is two Lakeflow Jobs declared in <code>databricks.yml</code>, a Databricks Asset Bundle. The training job runs weekly:</p>
-<pre><code>ingest -&gt; check_silver -&gt; features -&gt; check_gold -&gt; train -&gt; validate -&gt; serve -&gt; load_test</code></pre>
-<p>The daily job reuses the first four tasks and then scores and monitors:</p>
-<pre><code>ingest -&gt; check_silver -&gt; features -&gt; check_gold -&gt; score -&gt; monitor</code></pre>
+<p>In the repo, the road is two Lakeflow Jobs declared in <code>databricks.yml</code>, a Databricks Asset Bundle: a weekly job that trains, and a daily job that scores.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/map_jobs.png" class="img-fluid" alt="Diagram of the two jobs in databricks.yml. Both start with ingest, check_silver, features and check_gold. The weekly churn_pipeline job (Sunday 03:00 UTC) continues with train, validate, serve and load_test; the daily churn_daily job (02:00 UTC) continues with score and monitor. Each task runs one file in src/."></p>
 <p>Each task is a plain Python file. This is how the bundle chains two of them:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb1-1"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">-</span><span class="at" style="color: #657422;
@@ -52,7 +50,7 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> train</span></span>
-<span id="cb3-2"><span class="at" style="color: #657422;
+<span id="cb1-2"><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -75,7 +73,7 @@ font-style: inherit;"> check_gold</span><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">}]</span></span>
-<span id="cb3-3"><span class="at" style="color: #657422;
+<span id="cb1-3"><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -85,7 +83,7 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> default</span></span>
-<span id="cb3-4"><span class="at" style="color: #657422;
+<span id="cb1-4"><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -93,7 +91,7 @@ font-style: inherit;">spark_python_task</span><span class="kw" style="color: #00
 background-color: null;
 font-weight: bold;
 font-style: inherit;">:</span></span>
-<span id="cb3-5"><span class="at" style="color: #657422;
+<span id="cb1-5"><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -103,7 +101,7 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> src/train.py</span></span>
-<span id="cb3-6"><span class="at" style="color: #657422;
+<span id="cb1-6"><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
 background-color: null;
@@ -121,7 +119,14 @@ font-style: inherit;">"${var.catalog}"</span><span class="kw" style="color: #003
 background-color: null;
 font-weight: bold;
 font-style: inherit;">]</span></span></code></pre></div></div>
-<p>The catalog is a variable, and the bundle’s targets (<code>dev</code>, <code>staging</code>, <code>prod</code>) set it. The same files run in every environment. The schedules ship paused, because the Free Edition quota is small.</p>
+<p>A few details do the work:</p>
+<ul>
+<li><code>depends_on</code> sets the order. A task starts only when the one before it succeeded, so a failed check stops everything after it.</li>
+<li>Both jobs start with the same four tasks. The daily job doesn’t wait for the weekly one: it ingests, checks and rebuilds the features itself, so the morning scores include yesterday’s files.</li>
+<li><code>environment_key: default</code> points to a serverless environment declared once per job, with its pip packages (<code>databricks-feature-engineering</code>, <code>lightgbm</code>, <code>mlflow&gt;=3</code>, <code>optuna</code>…). There is no cluster to configure: Free Edition is serverless only.</li>
+<li>The catalog is a variable, and the bundle’s targets (<code>dev</code>, <code>staging</code>, <code>prod</code>) set it. The same files run in every environment, each on its own catalog.</li>
+<li>The schedules are variables too, and they ship paused, because the Free Edition quota is small.</li>
+</ul>
 </section>
 <section id="data-in-and-making-bad-data-fail" class="level2">
 <h2 class="anchored" data-anchor-id="data-in-and-making-bad-data-fail">Data in, and making bad data fail</h2>
@@ -129,12 +134,12 @@ font-style: inherit;">]</span></span></code></pre></div></div>
 <p><code>src/ingest.py</code> does the first two layers.</p>
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/ingest_bronze.png" class="img-fluid" alt="Diagram of the bronze step of ingest.py. Auto Loader skips daily files already in its checkpoint and reads only the new one into bronze.invoices, keeping the 8 CSV columns as text plus the source file and load time."></p>
 <p>Bronze is Auto Loader (the <code>cloudFiles</code> source) reading the daily CSVs from the landing volume:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">(spark.readStream.<span class="bu" style="color: null;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1">(spark.readStream.<span class="bu" style="color: null;
 background-color: null;
 font-style: inherit;">format</span>(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"cloudFiles"</span>)</span>
-<span id="cb4-2"> .option(<span class="st" style="color: #20794D;
+<span id="cb2-2"> .option(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"cloudFiles.format"</span>, <span class="st" style="color: #20794D;
 background-color: null;
@@ -143,7 +148,7 @@ background-color: null;
 font-style: inherit;">"header"</span>, <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"true"</span>)</span>
-<span id="cb4-3"> .option(<span class="st" style="color: #20794D;
+<span id="cb2-3"> .option(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"cloudFiles.schemaLocation"</span>, <span class="ss" style="color: #20794D;
 background-color: null;
@@ -154,7 +159,7 @@ background-color: null;
 font-style: inherit;">}</span><span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">/_checkpoints/bronze"</span>)</span>
-<span id="cb4-4"> .load(<span class="ss" style="color: #20794D;
+<span id="cb2-4"> .load(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -163,7 +168,7 @@ background-color: null;
 font-style: inherit;">}</span><span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">/invoices"</span>)</span>
-<span id="cb4-5"> .select(<span class="op" style="color: #5E5E5E;
+<span id="cb2-5"> .select(<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">*</span>[F.col(<span class="ss" style="color: #20794D;
 background-color: null;
@@ -180,15 +185,15 @@ font-style: inherit;">for</span> k, v <span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">in</span> cols.items()],</span>
-<span id="cb4-6">         F.col(<span class="st" style="color: #20794D;
+<span id="cb2-6">         F.col(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"_metadata.file_path"</span>).alias(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"_file"</span>),</span>
-<span id="cb4-7">         F.current_timestamp().alias(<span class="st" style="color: #20794D;
+<span id="cb2-7">         F.current_timestamp().alias(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"_ingested_at"</span>))</span>
-<span id="cb4-8"> .writeStream.option(<span class="st" style="color: #20794D;
+<span id="cb2-8"> .writeStream.option(<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"checkpointLocation"</span>, <span class="ss" style="color: #20794D;
 background-color: null;
@@ -199,7 +204,7 @@ background-color: null;
 font-style: inherit;">}</span><span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">/_checkpoints/bronze"</span>)</span>
-<span id="cb4-9"> .trigger(availableNow<span class="op" style="color: #5E5E5E;
+<span id="cb2-9"> .trigger(availableNow<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span><span class="va" style="color: #111111;
 background-color: null;
@@ -212,7 +217,7 @@ background-color: null;
 font-style: inherit;">}</span><span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">.bronze.invoices"</span>)</span>
-<span id="cb4-10"> .awaitTermination())</span></code></pre></div></div>
+<span id="cb2-10"> .awaitTermination())</span></code></pre></div></div>
 <p>Three details do most of the work:</p>
 <ul>
 <li>The checkpoint records which files were already read, so each run picks up only the new ones, and a file that arrives twice under the same name isn’t read twice.</li>
@@ -224,7 +229,7 @@ font-style: inherit;">.bronze.invoices"</span>)</span>
 <p>Here is one real return line from the last day of data, followed column by column:</p>
 <p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/ingest_silver.png" class="img-fluid" alt="One real return line, invoice C581490 from invoices_2011-12-09.csv, shown column by column: the text values in bronze become typed values in silver.invoice_lines, the description and the two tracking columns are not kept, and is_return (true) and amount (-23.4) are added."></p>
 <p>A crash is the easy failure: the task turns red and everything downstream is skipped. The dangerous failure is bad data that doesn’t crash: an empty file, a column renamed upstream, the same day delivered twice. So <code>src/checks.py</code> runs between the layers and makes bad data fail on purpose:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">check(<span class="ss" style="color: #20794D;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">check(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"silver has rows (</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -237,7 +242,7 @@ background-color: null;
 font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>)</span>
-<span id="cb5-2">check(<span class="ss" style="color: #20794D;
+<span id="cb3-2">check(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"silver did not shrink (</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -259,12 +264,12 @@ font-weight: bold;
 font-style: inherit;">or</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>))</span>
-<span id="cb5-3">nulls <span class="op" style="color: #5E5E5E;
+<span id="cb3-3">nulls <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> spark.sql(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"SELECT count_if(customer_id IS NULL OR invoice IS NULL "</span></span>
-<span id="cb5-4">                  <span class="ss" style="color: #20794D;
+<span id="cb3-4">                  <span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"OR invoice_ts IS NULL) FROM </span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -275,7 +280,7 @@ background-color: null;
 font-style: inherit;">"</span>).first()[<span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>]</span>
-<span id="cb5-5">check(<span class="ss" style="color: #20794D;
+<span id="cb3-5">check(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"no null keys or timestamps (</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -288,12 +293,12 @@ background-color: null;
 font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>)</span>
-<span id="cb5-6">future <span class="op" style="color: #5E5E5E;
+<span id="cb3-6">future <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> spark.sql(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"SELECT count_if(invoice_ts &gt; current_timestamp()) "</span></span>
-<span id="cb5-7">                   <span class="ss" style="color: #20794D;
+<span id="cb3-7">                   <span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"FROM </span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -304,7 +309,7 @@ background-color: null;
 font-style: inherit;">"</span>).first()[<span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>]</span>
-<span id="cb5-8">check(<span class="ss" style="color: #20794D;
+<span id="cb3-8">check(<span class="ss" style="color: #20794D;
 background-color: null;
 font-style: inherit;">f"no invoices dated in the future (</span><span class="sc" style="color: #5E5E5E;
 background-color: null;
@@ -317,7 +322,7 @@ background-color: null;
 font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0</span>)</span></code></pre></div></div>
-<p>One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.</p>
+<p>The previous count comes from <code>silver.load_counts</code>, a small table the check appends to after every successful run. A second check after the features makes sure the gold table has exactly one row per customer and snapshot. One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.</p>
 <p>The chapter also covers what the repo doesn’t build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).</p>
 </section>
 <section id="features-correct-in-time" class="level2">
@@ -325,31 +330,118 @@ font-style: inherit;">0</span>)</span></code></pre></div></div>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=428s">▶ Chapter 3</a></p>
 <p>A model doesn’t eat raw events. It eats features: days since the last order, orders in the last 90 days, average basket, share of lines returned. The classic bug is computing a feature one way for training and another way for serving.</p>
 <p><code>src/features.py</code> writes one feature table that training and serving both read. A Delta table becomes a feature table when it has a primary key in Unity Catalog. Here the key is the customer and the snapshot date, marked as a time series:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">fe.create_table(</span>
-<span id="cb6-2">    name<span class="op" style="color: #5E5E5E;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">fe.create_table(</span>
+<span id="cb4-2">    name<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span>table,</span>
-<span id="cb6-3">    primary_keys<span class="op" style="color: #5E5E5E;
+<span id="cb4-3">    primary_keys<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span>[<span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"customer_id"</span>, <span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"snapshot_date"</span>],</span>
-<span id="cb6-4">    timeseries_column<span class="op" style="color: #5E5E5E;
+<span id="cb4-4">    timeseries_column<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span><span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"snapshot_date"</span>,</span>
-<span id="cb6-5">    df<span class="op" style="color: #5E5E5E;
+<span id="cb4-5">    df<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span>features,</span>
-<span id="cb6-6">    description<span class="op" style="color: #5E5E5E;
+<span id="cb4-6">    description<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span><span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"Customer purchase behaviour at monthly snapshots (Online Retail II)."</span>)</span></code></pre></div></div>
-<p>Databricks records that key but doesn’t enforce it, which is why the gold check fails the job if a customer appears twice on the same date.</p>
+<p>Databricks records that key but doesn’t enforce it, which is why the gold check fails the job if a customer appears twice on the same date. The first run creates the table; later runs write to it with <code>mode="merge"</code>, so a recomputed snapshot replaces its rows instead of adding new ones.</p>
+<p>The definitions themselves live in <code>src/churn_sql.py</code>, as three SQL queries over <code>silver.invoice_lines</code>:</p>
+<ul>
+<li><strong>Snapshots:</strong> the first day of every month, starting three months after the first invoice, so the first snapshot already has some history behind it.</li>
+<li><strong>Features:</strong> for each snapshot, the customer’s invoices in the 365 days strictly before it. Returns don’t count as orders: they’re left out of recency, orders and spend, and counted on their own as the share of returned lines. A customer with no real order in that year gets no row.</li>
+<li><strong>Labels:</strong> churn is 1 when the customer places no order in the 90 days starting on the snapshot date. Only snapshots whose 90 days are fully inside the data get a label.</li>
+</ul>
+<p>The point-in-time rule is one line of the join:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode sql code-with-copy"><code class="sourceCode sql"><span id="cb5-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">FROM</span> {snapshots} s</span>
+<span id="cb5-2"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">JOIN</span> {lines} l</span>
+<span id="cb5-3">  <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">ON</span> l.invoice_ts <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> s.snapshot_date <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">AND</span> l.invoice_ts <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> s.snapshot_date <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">INTERVAL</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">365</span> DAYS</span></code></pre></div></div>
+<p>The strict <code>&lt;</code> means nothing from the snapshot day or after can reach a feature. The SQL sits in its own file, apart from the job scripts, so <code>tests/test_churn_sql.py</code> can run it on a local Spark session with a few hand-made rows:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> test_features_ignore_the_future(spark):</span>
+<span id="cb6-2">    feats, _ <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> run(spark, [line(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"A"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2011-05-01"</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>), line(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"B"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2011-06-15"</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, amount<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">999.0</span>), END])</span>
+<span id="cb6-3">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> feats[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>].recency_days <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">31</span></span>
+<span id="cb6-4">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> feats[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>].orders_365d <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> feats[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>].spend_365d <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10.0</span>  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># June order is after the snapshot</span></span></code></pre></div></div>
 <p>The time series column is what makes the training set honest. A point-in-time lookup only uses what was known on each snapshot date. Here is one real customer from <code>churn_dev.gold.customer_features</code>:</p>
 <table class="caption-top table">
 <colgroup>
@@ -399,7 +491,9 @@ font-style: inherit;">"Customer purchase behaviour at monthly snapshots (Online 
 </tr>
 </tbody>
 </table>
-<p>On March 1 this customer had gone 102 days without an order, yet the label is 0: they ordered again on March 23. The features look back and the label looks forward. A join that ignored time would let April’s order leak into March’s features.</p>
+<p>On March 1 this customer had gone 102 days without an order, yet the label is 0: they ordered again on March 23. The features look back and the label looks forward. A join that ignored time would let April’s order leak into March’s features. Here is the March 1 row on the customer’s real order history:</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/features_timeline.png" class="img-fluid" alt="Timeline of customer 12399's orders from 2010 to 2011 with the snapshot of 2011-03-01 marked. The 365 days before it hold 3 orders; the last 90 days hold none; the last order was 102 days before (2010-11-19). In the 90 days after the snapshot there is an order on 2011-03-23, so churn is 0. Below, the resulting row: recency_days 102, orders_90d 0, orders_365d 3, avg_basket_365d 284.55, tenure_days 361, churn 0."></p>
+<p>To draw it, I reran the same SQL locally with DuckDB on the daily files uploaded to dev. It reproduces the Databricks table: this customer’s rows, and the training and validation row counts below.</p>
 <p>I built a feature table, the older of the two options. The <a href="https://docs.databricks.com/aws/en/machine-learning/feature-store/">Databricks docs</a> now recommend Feature Views for new use cases, where you declare the feature and Databricks computes and publishes it.</p>
 </section>
 <section id="train-tune-track" class="level2">
@@ -452,7 +546,36 @@ background-color: null;
 font-style: inherit;">=</span><span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"churn"</span>)</span></code></pre></div></div>
-<p>The split is by time: train on the older months, validate on the last three. The training set is small enough for pandas, so the heavy work stays in Spark and only the result is converted. Optuna runs 30 trials of LightGBM, each logged as a child run in MLflow. The winner is refit and logged with <code>fe.log_model</code>, so the model carries its feature lookups and can fetch its own features at scoring time. It is registered in Unity Catalog with the <code>challenger</code> alias.</p>
+<p><code>load_df()</code> runs that join in Spark. The result, about 60,000 rows, is small enough for pandas, so only that is converted.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/train_split.png" class="img-fluid" alt="Bar chart of labelled rows per monthly snapshot, from 2010-03 to 2011-07, growing from about 1,700 to about 4,300. The first 14 months (47,343 rows) are training; the last 3 (12,996 rows, 62% churn) are validation. Below, the steps: 30 Optuna trials, each an MLflow child run; refit the best (validation AUC 0.803, recency alone 0.744); fe.log_model with the feature lookups; registered in Unity Catalog with the alias challenger."></p>
+<p>The split is by time: train on the older months, validate on the last three.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1">months <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sorted</span>(df.snapshot_date.unique())</span>
+<span id="cb8-2">valid_from <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> months[<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>]</span>
+<span id="cb8-3">train, valid <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> df[df.snapshot_date <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;</span> valid_from], df[df.snapshot_date <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> valid_from]</span></code></pre></div></div>
+<p>A random split would put the same customer’s neighbouring months, which share most of their history, on both sides, and the validation score would look better than it is. A time split asks the question production asks: trained on the past, how well does it do on the months after?</p>
+<p>The rest of <code>train.py</code>:</p>
+<ul>
+<li><strong>Tuning:</strong> Optuna runs 30 trials of LightGBM (trees, learning rate, leaves, minimum leaf size, row and column sampling). Each trial is a child run in MLflow with its parameters and validation AUC, under one parent run.</li>
+<li><strong>A baseline on the same rows:</strong> the AUC of recency alone, logged next to the model’s, so every run shows what the model adds over the simplest rule.</li>
+<li><strong>The logged model returns a probability:</strong> a small <code>mlflow.pyfunc</code> wrapper calls <code>predict_proba</code> and keeps the positive class, so nobody downstream gets a 0/1 with a threshold baked in.</li>
+<li><strong>Registration:</strong> the refit winner is logged with <code>fe.log_model</code>, so the model carries its feature lookups and can fetch its own features at scoring time. It’s registered in Unity Catalog, and the script finds the new version by its run ID and gives it the <code>challenger</code> alias.</li>
+</ul>
 <p>Validation AUC on the last three labelled months, from the dev experiment (queried 2026-12-11):</p>
 <table class="caption-top table">
 <thead>
@@ -483,24 +606,88 @@ font-style: inherit;">"churn"</span>)</span></code></pre></div></div>
 <h2 class="anchored" data-anchor-id="the-promotion-gate">The promotion gate</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1023s">▶ Chapter 5</a></p>
 <p>Everything downstream asks the registry for the <code>champion</code> alias, never for a version number. Promoting is moving the alias, and rolling back is moving it back.</p>
-<p><code>src/validate.py</code> scores the challenger and the champion on the same rows (the last three labelled months) through <code>score_batch</code>, the same path as batch scoring, and checks that every prediction is a probability. The decision itself is a ten-line file, <code>src/gate.py</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1">MAX_AUC_DROP <span class="op" style="color: #5E5E5E;
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/gate_flow.png" class="img-fluid" alt="Diagram of the promotion gate. The last 3 labelled months of churn_labels are scored by both the challenger and the champion with score_batch. A sanity check fails the task unless every row gets a probability. Then decide() in gate.py: with no champion yet, the challenger must beat the recency-alone AUC; otherwise its AUC must be at least the champion's minus 0.005. If yes, the champion alias moves to the challenger's version; if not, the old champion keeps serving."></p>
+<p><code>src/validate.py</code> scores the challenger and the champion on the same rows (the last three labelled months) through <code>score_batch</code>, the same path as batch scoring:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> score(alias):</span>
+<span id="cb9-2">    s <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fe.score_batch(model_uri<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"models:/</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>MODEL<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">@</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>alias<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>, df<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>recent, result_type<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"double"</span>).toPandas()</span>
+<span id="cb9-3">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> s.prediction.notna().<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>() <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> s.prediction.between(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>).<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">all</span>(), <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>alias<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">: bad probabilities"</span></span>
+<span id="cb9-4">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> roc_auc_score(s.churn, s.prediction), roc_auc_score(s.churn, s.recency_days)</span></code></pre></div></div>
+<p>Three details:</p>
+<ul>
+<li><code>models:/&lt;name&gt;@&lt;alias&gt;</code> loads whatever version the alias points to, so the script never needs a version number.</li>
+<li><code>df=recent</code> holds only keys and labels. <code>score_batch</code> fetches the features through the lookups saved with each model, so both models see exactly the features they were trained with.</li>
+<li>A model that returns a missing value or anything outside [0, 1] fails the task before any AUC is computed. A broken model never reaches the comparison.</li>
+</ul>
+<p>The decision itself is a ten-line file, <code>src/gate.py</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1">MAX_AUC_DROP <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
 background-color: null;
 font-style: inherit;">0.005</span></span>
-<span id="cb8-2"></span>
-<span id="cb8-3"></span>
-<span id="cb8-4"><span class="kw" style="color: #003B4F;
+<span id="cb10-2"></span>
+<span id="cb10-3"></span>
+<span id="cb10-4"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">def</span> decide(chall_auc, champ_auc, baseline_auc, max_drop<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span>MAX_AUC_DROP):</span>
-<span id="cb8-5">    <span class="co" style="color: #5E5E5E;
+<span id="cb10-5">    <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">"""True if the challenger should become champion. champ_auc is None when there is no champion yet."""</span></span>
-<span id="cb8-6">    <span class="cf" style="color: #003B4F;
+<span id="cb10-6">    <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">if</span> champ_auc <span class="kw" style="color: #003B4F;
@@ -509,13 +696,13 @@ font-weight: bold;
 font-style: inherit;">is</span> <span class="va" style="color: #111111;
 background-color: null;
 font-style: inherit;">None</span>:</span>
-<span id="cb8-7">        <span class="cf" style="color: #003B4F;
+<span id="cb10-7">        <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">return</span> chall_auc <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">&gt;</span> baseline_auc</span>
-<span id="cb8-8">    <span class="cf" style="color: #003B4F;
+<span id="cb10-8">    <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">return</span> chall_auc <span class="op" style="color: #5E5E5E;
@@ -524,11 +711,11 @@ font-style: inherit;">&gt;=</span> champ_auc <span class="op" style="color: #5E5
 background-color: null;
 font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <p>It has no Spark and no MLflow, so <code>tests/test_gate.py</code> checks it in milliseconds on every pull request. That matters because a buggy gate fails quietly: flip the comparison and the job still ends green, promoting a worse model on schedule. A staging run can’t catch that; a unit test can:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><span class="kw" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">def</span> test_drop_beyond_tolerance_keeps_champion():</span>
-<span id="cb9-2">    <span class="cf" style="color: #003B4F;
+<span id="cb11-2">    <span class="cf" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">assert</span> <span class="kw" style="color: #003B4F;
@@ -553,7 +740,7 @@ font-style: inherit;">0.74</span>)</span></code></pre></div></div>
 <h2 class="anchored" data-anchor-id="git-and-cicd">Git and CI/CD</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1266s">▶ Chapter 6</a></p>
 <p><code>.github/workflows/ci.yml</code> has two jobs. A pull request runs the unit tests, then deploys the bundle to staging and runs both jobs end to end there. A merge to <code>main</code> does the same in prod:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb10-1"><span class="kw" style="color: #003B4F;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb12-1"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">-</span><span class="at" style="color: #657422;
@@ -566,7 +753,7 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> databricks bundle validate -t "$TARGET"</span></span>
-<span id="cb10-2"><span class="kw" style="color: #003B4F;
+<span id="cb12-2"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">-</span><span class="at" style="color: #657422;
@@ -579,7 +766,7 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> databricks bundle deploy -t "$TARGET"</span></span>
-<span id="cb10-3"><span class="kw" style="color: #003B4F;
+<span id="cb12-3"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">-</span><span class="at" style="color: #657422;
@@ -592,7 +779,7 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> databricks bundle run churn_pipeline -t "$TARGET"</span></span>
-<span id="cb10-4"><span class="kw" style="color: #003B4F;
+<span id="cb12-4"><span class="kw" style="color: #003B4F;
 background-color: null;
 font-weight: bold;
 font-style: inherit;">-</span><span class="at" style="color: #657422;
@@ -605,6 +792,14 @@ font-weight: bold;
 font-style: inherit;">:</span><span class="at" style="color: #657422;
 background-color: null;
 font-style: inherit;"> databricks bundle run churn_daily -t "$TARGET"</span></span></code></pre></div></div>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/cicd_flow.png" class="img-fluid" alt="Diagram of ci.yml. A pull request runs the test job (Python 3.12, Java 17, local Spark 3.5, pytest), then deploys to staging (bundle validate, bundle deploy, bundle run churn_pipeline, bundle run churn_daily), then always deletes the staging endpoint. A push to main runs the same test job and deploys to prod with the same four commands."></p>
+<p>The details:</p>
+<ul>
+<li><strong>Tests run real Spark, locally.</strong> The test job installs Java 17 and PySpark 3.5 on the GitHub runner, so the churn SQL is tested by Spark itself, without a Databricks workspace.</li>
+<li><strong>One bundle, two targets.</strong> The deploy job runs the same four commands for both triggers; only <code>TARGET</code> changes, and with it the catalog. What runs in prod is exactly what passed in staging.</li>
+<li><strong>No overlapping deploys.</strong> The workflow has a concurrency group per branch with <code>cancel-in-progress: false</code>: a new run waits for the running one, and a deploy is never cancelled halfway.</li>
+<li><strong>Cleanup always runs.</strong> After a staging run, the last step deletes the staging endpoint even if something failed (<code>if: always()</code>), because Free Edition allows few serving endpoints at once.</li>
+</ul>
 <p>GitHub logs in as a service principal, with its client ID and secret stored in GitHub’s encrypted secrets, never in the code. The repo has had four pull requests so far. All eight runs end green, but three of them failed on the first attempt and passed when rerun.</p>
 <p>One of those failures was the first deploy to prod: the pipeline trained and validated fine, then the <code>serve</code> task timed out after five minutes. Nothing broke, because the endpoint is only touched after the model is validated, and the old champion keeps answering until the new one is ready. To undo a bad model, move the alias back and rerun the serve step. To undo bad code, revert the commit.</p>
 </section>
@@ -612,10 +807,10 @@ font-style: inherit;"> databricks bundle run churn_daily -t "$TARGET"</span></sp
 <h2 class="anchored" data-anchor-id="serve-it-measure-it">Serve it, measure it</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1445s">▶ Chapter 7</a></p>
 <p>If the retention team works from a list every morning, a nightly batch is cheaper than an API. <code>src/score.py</code> asks the registry for the champion and passes only the keys; the features are joined with the same lookups used in training:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1">scored <span class="op" style="color: #5E5E5E;
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1">scored <span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span> FeatureEngineeringClient().score_batch(</span>
-<span id="cb11-2">    model_uri<span class="op" style="color: #5E5E5E;
+<span id="cb13-2">    model_uri<span class="op" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;">=</span><span class="ss" style="color: #20794D;
 background-color: null;
@@ -638,9 +833,54 @@ background-color: null;
 font-style: inherit;">=</span><span class="st" style="color: #20794D;
 background-color: null;
 font-style: inherit;">"double"</span>)</span></code></pre></div></div>
-<p>Each row records the model version that produced it. A rerun deletes that snapshot first, so it never doubles the rows.</p>
-<p>For real-time answers, <code>src/serve.py</code> publishes the feature table to an online store and points a Model Serving endpoint at the champion version. The caller sends a customer ID and an as-of date, and the endpoint fetches the features itself. It scales to zero when idle.</p>
-<p><code>src/load_test.py</code> runs right after the endpoint is updated. It sends 300 real customer IDs, 4 at a time, after a few warm-up calls, and fails the task if the 99th percentile is above 500 ms. The dev endpoint, serving version 3:</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/serving_paths.png" class="img-fluid" alt="Diagram of the two ways to use the champion. Batch, every day (score.py): the registry gives the champion's version, only the keys of the latest snapshot are passed, score_batch joins the features as in training, and the rows go to churn_predictions with model_version and scored_at; a rerun deletes that snapshot first. Real time (serve.py): customer_features with change data feed is published to an online store, a Small endpoint that scales to zero serves the champion's version, and a caller sends customer_id and snapshot_date and gets P(churn). Below: load_test.py sends 300 real customer IDs, 4 at a time, and fails if p99 is above 500 ms."></p>
+<p>Each row records the model version that produced it, and the main features next to the probability, which is what the monitor reads later. A rerun deletes that snapshot first, then appends, so it never doubles the rows. The same script backfills: pass a list of dates and it scores those snapshots instead of the latest.</p>
+<p>For real-time answers, <code>src/serve.py</code> publishes the feature table to an online store and points a Model Serving endpoint at the champion version:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1">store <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fe.get_online_store(name<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>STORE) <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">or</span> fe.create_online_store(name<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>STORE, capacity<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"CU_1"</span>)</span>
+<span id="cb14-2">spark.sql(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"ALTER TABLE </span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>FEATURES<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> SET TBLPROPERTIES (delta.enableChangeDataFeed = true)"</span>)</span>
+<span id="cb14-3">fe.publish_table(online_store<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>store, source_table_name<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>FEATURES,</span>
+<span id="cb14-4">                 online_table_name<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>FEATURES<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">_online"</span>, publish_mode<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"TRIGGERED"</span>)</span></code></pre></div></div>
+<p>The change data feed lets each publish copy only what changed, and <code>TRIGGERED</code> means it syncs when the job runs, not continuously. Then the endpoint: created the first time, updated after that, always with the version the <code>champion</code> alias points to, on a Small size that scales to zero when idle. The caller sends a customer ID and an as-of date, and the endpoint fetches the features itself, through the same lookups the model was trained with.</p>
+<p><code>src/load_test.py</code> runs right after the endpoint is updated. It sends 300 real customer IDs, 4 at a time, after a few warm-up calls, and fails the task if the 99th percentile is above 500 ms. The warm-up keeps a cold start (an endpoint waking up from zero) out of the percentiles; the very first request is recorded on its own instead. Every run appends a row to <code>ml.latency_checks</code>, so latency has a history per model version. The dev endpoint, serving version 3:</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -671,7 +911,54 @@ font-style: inherit;">"double"</span>)</span></code></pre></div></div>
 <section id="watch-it-close-the-loop" class="level2">
 <h2 class="anchored" data-anchor-id="watch-it-close-the-loop">Watch it, close the loop</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1646s">▶ Chapter 8</a></p>
-<p><code>src/monitor.py</code> sets up data profiling (formerly Lakehouse Monitoring) on the predictions table, by snapshot month. These are the champion’s monthly averages from <code>churn_dev.gold.churn_predictions</code>:</p>
+<p><code>src/monitor.py</code> sets up data profiling (formerly Lakehouse Monitoring) on the predictions table, by snapshot month.</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/monitor_flow.png" class="img-fluid" alt="Diagram of monitor.py. The churn_predictions table, one row per customer and snapshot, feeds a data profiling monitor (time series on snapshot_date, 1-month granularity), created once and refreshed after each scoring run. It writes a _profile_metrics table, a _drift_metrics table and a dashboard. Below, dashed: 90 days after a snapshot, the real outcome is known and can be joined to measure the model in production, which this dataset never reaches. Then: weekly retraining, and a new model goes through the same gate."></p>
+<p>The monitor is created with one call to the data-quality API, through the Databricks SDK’s API client:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1">w.api_client.do(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"POST"</span>, base, body<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>{</span>
+<span id="cb15-2">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"object_type"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"table"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"object_id"</span>: table.table_id,</span>
+<span id="cb15-3">    <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"data_profiling_config"</span>: {</span>
+<span id="cb15-4">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"output_schema_id"</span>: schema.schema_id,</span>
+<span id="cb15-5">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"assets_dir"</span>: <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"/Workspace/Shared/churn-monitoring/</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>cat<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>,  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># where its dashboard goes</span></span>
+<span id="cb15-6">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"time_series"</span>: {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"timestamp_column"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"snapshot_date"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"granularities"</span>: [<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"AGGREGATION_GRANULARITY_1_MONTH"</span>]},</span>
+<span id="cb15-7">    }})</span></code></pre></div></div>
+<p>The first run creates it, and creating it also runs the first refresh. Every later run of the daily job asks for its status: if it’s active, it starts a refresh with the new predictions; if it failed, the task fails, so a broken monitor doesn’t go unnoticed. The results land next to the predictions, in <code>churn_predictions_profile_metrics</code> and <code>churn_predictions_drift_metrics</code>.</p>
+<p>These are the champion’s monthly averages from <code>churn_dev.gold.churn_predictions</code>:</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 15%">

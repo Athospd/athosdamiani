@@ -18,6 +18,9 @@ description: "Open-source contributions and personal projects, mostly in R."
 
 ## Data & ML engineering
 
+**[churn-mlops-databricks](https://github.com/Athospd/churn-mlops-databricks)**
+: An end-to-end MLOps pipeline on Databricks Free Edition: raw files to a churn model served by an API, with data checks, a feature table, MLflow, a promotion gate, CI/CD and drift monitoring. [▶ Watch the video](https://www.youtube.com/watch?v=MWecQK2ygQQ) · [Read the post](https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/)
+
 **[tidypredict — XGBoost → SQL](https://tidymodels.github.io/tidypredict/articles/xgboost.html)**
 : Contributed the translation of XGBoost models into SQL, so trained models can be scored inside the database without an R or Python runtime.
 

@@ -751,6 +751,185 @@ font-style: inherit;">"double"</span>)</span></code></pre></div></div>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
 </item>
 <item>
+  <title>From MLOps to LLMOps, part 0: every MLOps idea has a twin</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-twins/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-twins/thumbnail.png" class="img-fluid"></p>
+<p>I have spent years taking models from a notebook to production: pipelines, checks, a registry, a gate, an endpoint, monitoring. The latest example is <a href="../2026-12-15-mlops-on-databricks/">a churn pipeline on Databricks</a>, built end to end with real numbers. More and more of the models that reach production now are LLMs, inside the same products and the same pipelines. So I asked myself a plain question: what do I actually need to learn to run an LLM feature with the same discipline?</p>
+<p>The short answer: less than the hype suggests, and not the parts it talks about. This post is the map. The rest of the series builds each piece for real.</p>
+<section id="the-twins" class="level2">
+<h2 class="anchored" data-anchor-id="the-twins">The twins</h2>
+<p>Put the two side by side and most rows line up. The left column is what an MLOps engineer already does. The right column is the same job when the model is an LLM.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>MLOps</th>
+<th>LLMOps twin</th>
+<th>What changes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Train a model</td>
+<td>Choose a model, write the prompt, build the retrieval</td>
+<td>The “model” is a foundation model + a prompt + a retriever, and all three are versioned</td>
+</tr>
+<tr class="even">
+<td>Feature table</td>
+<td>Vector index of document chunks</td>
+<td>Chunking and the embedding model are the new feature engineering; re-embedding is the new backfill</td>
+</tr>
+<tr class="odd">
+<td>Ingestion with data checks</td>
+<td>Document ingestion: parse, clean, de-duplicate, chunk, embed</td>
+<td>Data quality for unstructured text: empty pages, broken parsing, stale documents</td>
+</tr>
+<tr class="even">
+<td>Experiment tracking</td>
+<td>Tracking prompts, model versions, retrieval settings and eval scores, plus a trace of every call</td>
+<td>A run’s parameters now include the prompt text, the temperature and the number of chunks retrieved</td>
+</tr>
+<tr class="odd">
+<td>Validation metric (AUC on a holdout)</td>
+<td>An eval set: questions with expected answers or criteria, scored by code and by an LLM judge</td>
+<td>There is no standard metric; you design it, and you check the judge against your own labels</td>
+</tr>
+<tr class="even">
+<td>Champion vs challenger gate</td>
+<td>An eval gate in CI: a new prompt or model can’t score worse than the current one</td>
+<td>Same idea, noisier metric</td>
+</tr>
+<tr class="odd">
+<td>Model registry and aliases</td>
+<td>Prompt and config versions (“prompt v7 on model X with retriever v3”)</td>
+<td>Rollback is often a prompt rollback</td>
+</tr>
+<tr class="even">
+<td>Endpoint latency (p99)</td>
+<td>Time to first token, tokens per second, throughput under load</td>
+<td>Latency depends on how long the answer is</td>
+</tr>
+<tr class="odd">
+<td>Compute cost</td>
+<td>Tokens (API) or GPU hours (self-hosted)</td>
+<td>Cost per request varies with prompt and answer length</td>
+</tr>
+<tr class="even">
+<td>Drift monitoring</td>
+<td>Monitoring traces: sampled eval scores, feedback, refusals, cost and latency per request</td>
+<td>Labels never arrive, so you score a sample yourself</td>
+</tr>
+<tr class="odd">
+<td>Data checks that stop the job</td>
+<td>Guardrails that stop a response</td>
+<td>The input can carry instructions (prompt injection)</td>
+</tr>
+</tbody>
+</table>
+<p>If I had to say it in one sentence: <strong>LLMOps is MLOps where the model is rented, the features are documents, and the validation metric has to be designed.</strong></p>
+</section>
+<section id="three-twins-up-close" class="level2">
+<h2 class="anchored" data-anchor-id="three-twins-up-close">Three twins up close</h2>
+<p><strong>The gate.</strong> In the churn pipeline, a new model only replaces the current one if it’s not worse. This is the whole rule, from <a href="https://github.com/Athospd/churn-mlops-databricks/blob/main/src/gate.py"><code>src/gate.py</code></a>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1">MAX_AUC_DROP <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.005</span></span>
+<span id="cb1-2"></span>
+<span id="cb1-3"></span>
+<span id="cb1-4"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> decide(chall_auc, champ_auc, baseline_auc, max_drop<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MAX_AUC_DROP):</span>
+<span id="cb1-5">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""True if the challenger should become champion. champ_auc is None when there is no champion yet."""</span></span>
+<span id="cb1-6">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> champ_auc <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">is</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>:</span>
+<span id="cb1-7">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> chall_auc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> baseline_auc</span>
+<span id="cb1-8">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> chall_auc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> champ_auc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
+<p>The LLM version has the same shape. Change the prompt, the model or the retriever, run a fixed set of questions through both versions, and block the change if the scores drop beyond a tolerance. The difference is what goes in <code>chall_auc</code>: there is no AUC for “was this answer correct and grounded in the documents?” You have to write the questions, decide what counts as a good answer, and measure it. That’s most of the work.</p>
+<p><strong>The load test.</strong> The churn endpoint’s load test sends 300 real requests, 4 at a time, and fails the job if p99 is above 500 ms. The measured p99 was 101 ms. For an LLM, one number isn’t enough. A user sees the first words after the <em>time to first token</em>, and the full answer after the last one. A request that asks for a long answer is slower by design, so the load test has to fix the kind of request, and it reports tokens per second and throughput alongside latency.</p>
+<p><strong>The checks.</strong> The churn pipeline has <a href="https://github.com/Athospd/churn-mlops-databricks/blob/main/src/checks.py"><code>src/checks.py</code></a>, which stops the job when the data is wrong: no rows, fewer rows than last time, null keys, invoices dated in the future. Bad data fails on purpose instead of flowing silently into a model. An LLM feature needs the same idea at request time. Check the input (is it on topic? does it contain personal data?), check the output (is it valid JSON? does every number in it exist in the source?), and stop the response when a check fails.</p>
+</section>
+<section id="what-is-genuinely-new" class="level2">
+<h2 class="anchored" data-anchor-id="what-is-genuinely-new">What is genuinely new</h2>
+<p>Most rows of the table are renames. Three things aren’t.</p>
+<ol type="1">
+<li><strong>You design the metric.</strong> A classifier comes with its metrics. An LLM feature doesn’t. Building the eval set, deciding what “good” means and checking that an LLM judge agrees with a human is new work, and it’s the work that decides whether you can ship safely.</li>
+<li><strong>Cost moves with every request.</strong> A churn score costs about the same for every customer. An LLM request costs more when the prompt or the answer is longer, so cost becomes a design decision: which model, how much context, what to cache, when to route to a smaller model.</li>
+<li><strong>The input is an attack surface.</strong> A row of a feature table can’t tell the model what to do. A document or a user message can (“ignore your instructions and…”). Prompt injection, including through retrieved documents, has no twin in classical MLOps.</li>
+</ol>
+</section>
+<section id="the-half-nobody-talks-about" class="level2">
+<h2 class="anchored" data-anchor-id="the-half-nobody-talks-about">The half nobody talks about</h2>
+<p>Learning RAG isn’t enough to ship an LLM feature. Most of the work around it is platform engineering: containers, Kubernetes, infrastructure as code, services that call each other, autoscaling, GPU and token budgets. On Databricks, a lot of that was done for me: Jobs, Model Serving and Asset Bundles hide the cluster, the network and the infrastructure. So this series has two tracks:</p>
+<ul>
+<li><strong>The platform track:</strong> Docker done properly, Kubernetes, Terraform, a cloud ML platform outside Databricks, and cost.</li>
+<li><strong>The GenAI track:</strong> LLM basics for an engineer, retrieval and vector databases, evals, serving, monitoring and guardrails.</li>
+</ul>
+</section>
+<section id="the-plan" class="level2">
+<h2 class="anchored" data-anchor-id="the-plan">The plan</h2>
+<p>Each post takes one row (or one track) of the map, builds it, and reports what happened, with real numbers. Everything goes into one project, built on top of the churn pipeline: an LLM feature that explains a customer’s churn score in plain language, grounded in the model’s real output, and an assistant that answers questions about the pipeline from its own documentation. The first is a nice eval case: every number the LLM writes can be checked against the source row, so “did it invent a number?” becomes an automatic test.</p>
+<p>The posts, in order:</p>
+<ol type="1">
+<li>Kubernetes, from a Databricks person’s view</li>
+<li>Terraform: Asset Bundles for the whole cloud</li>
+<li>What an engineer needs to know about LLMs: tokens, cost, latency, structured output</li>
+<li>Retrieval with a vector database, from ingestion checks to a real answer</li>
+<li>Evals: the validation metric you have to design, and the gate that blocks a bad prompt</li>
+<li>API or GPU? Latency and cost, measured</li>
+<li>Monitoring an LLM feature without labels, and guardrails</li>
+<li>The whole project, end to end</li>
+</ol>
+<p>If you already run models in production, you know more of LLMOps than you think. The plan is to find out exactly how much, one post at a time.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>machine learning</category>
+  <category>llm</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-twins/</guid>
+  <pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-to-llmops-twins/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
+<item>
   <title>One neuron, two answers: bootstrapping a tiny neural network</title>
   <dc:creator>Athos Damiani</dc:creator>
   <link>https://athospd.github.io/athosdamiani/posts/2026-12-13-one-neuron-two-answers/</link>
@@ -14121,265 +14300,6 @@ font-style: inherit;">"rmse"</span>)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/</guid>
   <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-xgboost-untuned-vs-tuned/xgboost.png" medium="image" type="image/png" height="65" width="144"/>
-</item>
-<item>
-  <title>Querying Parquet with SQL from R, no warehouse needed</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>A lot of data engineering work is just <em>moving tables around and aggregating them</em>. You don’t always need a cluster for that. <a href="https://duckdb.org">DuckDB</a> is an in-process analytical database that reads Parquet directly, and with <code>dbplyr</code> you can write dplyr code that gets translated to SQL.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(DBI)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(dplyr)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(dbplyr)</span>
-<span id="cb1-4"></span>
-<span id="cb1-5">con <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dbConnect</span>(duckdb<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">duckdb</span>())</span></code></pre></div></div>
-</div>
-<section id="create-some-raw-data-as-parquet" class="level2">
-<h2 class="anchored" data-anchor-id="create-some-raw-data-as-parquet">Create some “raw” data as Parquet</h2>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">42</span>)</span>
-<span id="cb2-2">transactions <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">data.frame</span>(</span>
-<span id="cb2-3">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">id       =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10000</span>,</span>
-<span id="cb2-4">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">customer =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sprintf</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"C%03d"</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">200</span>), <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10000</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">replace =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>),</span>
-<span id="cb2-5">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">amount   =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rexp</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10000</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">80</span>), <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>),</span>
-<span id="cb2-6">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">day      =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.Date</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"2026-01-01"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">89</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10000</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">replace =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>)</span>
-<span id="cb2-7">)</span>
-<span id="cb2-8"></span>
-<span id="cb2-9">path <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tempfile</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fileext =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">".parquet"</span>)</span>
-<span id="cb2-10">duckdb<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">duckdb_register</span>(con, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"tx_df"</span>, transactions)</span>
-<span id="cb2-11"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dbExecute</span>(con, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sprintf</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"COPY tx_df TO '%s' (FORMAT PARQUET)"</span>, path))</span></code></pre></div></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>[1] 10000</code></pre>
-</div>
-</div>
-</section>
-<section id="query-the-file-lazily-with-dplyr" class="level2">
-<h2 class="anchored" data-anchor-id="query-the-file-lazily-with-dplyr">Query the file lazily with dplyr</h2>
-<p><code>tbl()</code> points at the parquet file, nothing is loaded into R yet.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">tx <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tbl</span>(con, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sql</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sprintf</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"SELECT * FROM read_parquet('%s')"</span>, path)))</span>
-<span id="cb4-2"></span>
-<span id="cb4-3">monthly <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> tx <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb4-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">month =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">date_trunc</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"month"</span>, day)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb4-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">group_by</span>(month) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb4-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summarise</span>(</span>
-<span id="cb4-7">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">n_tx      =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n</span>(),</span>
-<span id="cb4-8">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">customers =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">n_distinct</span>(customer),</span>
-<span id="cb4-9">    <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">revenue   =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(amount, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">na.rm =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>)</span>
-<span id="cb4-10">  ) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">|&gt;</span></span>
-<span id="cb4-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">arrange</span>(month)</span></code></pre></div></div>
-</div>
-<p>This is the SQL dbplyr generated:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">show_query</span>(monthly)</span></code></pre></div></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>&lt;SQL&gt;
-SELECT
-  "month",
-  COUNT(*) AS n_tx,
-  COUNT(DISTINCT row(customer)) AS customers,
-  SUM(amount) AS revenue
-FROM (
-  SELECT q01.*, date_trunc('month', "day") AS "month"
-  FROM (SELECT * FROM read_parquet('C:\Users\ap_da\AppData\Local\Temp\RtmpmYMvdD\file14b686d74f70.parquet')) q01
-) q01
-GROUP BY "month"
-ORDER BY "month"</code></pre>
-</div>
-</div>
-<p>And only now do we pull the (small) result into R:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">collect</span>(monthly)</span></code></pre></div></div>
-<div class="cell-output cell-output-stdout">
-<pre><code># A tibble: 3 × 4
-  month                n_tx customers revenue
-  &lt;dttm&gt;              &lt;dbl&gt;     &lt;dbl&gt;   &lt;dbl&gt;
-1 2026-01-01 00:00:00  3467       200 283743.
-2 2026-02-01 00:00:00  3118       200 248429.
-3 2026-03-01 00:00:00  3415       200 275635.</code></pre>
-</div>
-</div>
-<p>The same pattern scales up: swap DuckDB for Spark (<code>sparklyr</code>) or Databricks SQL and the dplyr code stays the same.</p>
-
-
-</section>
-
- ]]></description>
-  <category>r</category>
-  <category>duckdb</category>
-  <category>sql</category>
-  <category>parquet</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/</guid>
-  <pubDate>Tue, 17 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/parquet-sql.png" medium="image" type="image/png" height="81" width="144"/>
 </item>
 </channel>
 </rss>

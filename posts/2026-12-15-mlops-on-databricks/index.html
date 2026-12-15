@@ -491,7 +491,55 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>                   <span class="ss">f"FROM </span><span class="sc">{</span>t<span class="sc">}</span><span class="ss">"</span>).first()[<span class="dv">0</span>]</span>
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>check(<span class="ss">f"no invoices dated in the future (</span><span class="sc">{</span>future<span class="sc">}</span><span class="ss">)"</span>, future <span class="op">==</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The previous count comes from <code>silver.load_counts</code>, a small table the check appends to after every successful run. A second check after the features makes sure the gold table has exactly one row per customer and snapshot. One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.</p>
-<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=87s">Chapter 2 of the video</a> also covers what the repo doesn’t build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).</p>
+<p><strong>Where dbt fits.</strong> dbt is good at one thing: SQL transformations with tests, documentation and lineage, versioned in Git. If a team already works in dbt, it can keep it for the silver-to-gold step and run it as one more task in the same job. On a new Databricks project it isn’t needed: declarative pipelines and Unity Catalog lineage cover the same ground. This repo uses plain SQL in <code>churn_sql.py</code>, run from the <code>features</code> task.</p>
+<p><strong>Adding a new data source.</strong> The repo has one source. A second one, say a wholesale partner sending a JSON file of orders every night, would need more than a new folder. <a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=87s">Chapter 2 of the video</a> walks through it; here is the checklist, with what this repo already has for each step:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>What it means</th>
+<th>In this repo</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Data contract</td>
+<td>An agreement with the team that sends the data: schema, types, keys, file names, which fields are personal data, and when files arrive</td>
+<td>Nothing written down; the silver checks enforce part of it (keys present, no future dates)</td>
+</tr>
+<tr class="even">
+<td>Landing zone</td>
+<td>The partner’s own folder in a volume, with credentials that can write there and nowhere else; Auto Loader lands it in its own append-only bronze table</td>
+<td>The same pattern for the one source: <code>landing/invoices</code>, bronze with <code>_file</code> and <code>_ingested_at</code></td>
+</tr>
+<tr class="odd">
+<td>Idempotent loads</td>
+<td>Receiving the same file twice changes nothing: a merge on the order key updates rows instead of adding them</td>
+<td>Auto Loader skips files it already read; silver is rebuilt from bronze on every run; the feature table is written with <code>mode="merge"</code>; <code>score.py</code> deletes a snapshot before writing it again</td>
+</tr>
+<tr class="even">
+<td>Quarantine</td>
+<td>Rows that break the contract go to a separate table the partner can see and fix, instead of being dropped</td>
+<td>Not built: a failed check stops the whole job. Rows without a customer ID are left out of silver but kept in bronze, so they can still be inspected</td>
+</tr>
+<tr class="odd">
+<td>Backfill</td>
+<td>The partner’s history, loaded once, through the same code as the daily files</td>
+<td><code>scripts/replay.py</code> uploads every day up to <code>--until</code> in one go; a later run with a later date adds the days after it</td>
+</tr>
+<tr class="even">
+<td>Reconciliation</td>
+<td>Row counts and order totals match the control totals the partner sends</td>
+<td>Not built; the nearest thing is the check that silver never shrinks, against <code>silver.load_counts</code></td>
+</tr>
+</tbody>
+</table>
+<p>The video ends this part with a rule I’d keep: a source is integrated when the contract is agreed, the backfill reconciles, the daily files have arrived on time for a couple of weeks, the checks are green, freshness alerts are on and someone owns it when it breaks. Only then does its data feed the features.</p>
 </section>
 <section id="features-correct-in-time" class="level2">
 <h2 class="anchored" data-anchor-id="features-correct-in-time">Features, correct in time</h2>

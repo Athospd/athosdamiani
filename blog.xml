@@ -126,7 +126,9 @@ font-style: inherit;">]</span></span></code></pre></div></div>
 <section id="data-in-and-making-bad-data-fail" class="level2">
 <h2 class="anchored" data-anchor-id="data-in-and-making-bad-data-fail">Data in, and making bad data fail</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=87s">▶ Chapter 2</a></p>
-<p><code>src/ingest.py</code> does the first two layers. Bronze is Auto Loader (the <code>cloudFiles</code> source) reading the daily CSVs from the landing volume:</p>
+<p><code>src/ingest.py</code> does the first two layers. Here is one run, with a real line from the last day of data followed into silver:</p>
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/ingest.png" class="img-fluid" alt="Diagram of one run of ingest.py. Auto Loader skips daily files already in its checkpoint, reads the new one into bronze.invoices as text with its source file and load time, then one real return line (invoice C581490) is shown column by column becoming typed in silver.invoice_lines, with is_return and amount added."></p>
+<p>Bronze is Auto Loader (the <code>cloudFiles</code> source) reading the daily CSVs from the landing volume:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">(spark.readStream.<span class="bu" style="color: null;
 background-color: null;
 font-style: inherit;">format</span>(<span class="st" style="color: #20794D;
@@ -218,7 +220,7 @@ font-style: inherit;">.bronze.invoices"</span>)</span>
 <li>Every row keeps the file it came from (<code>_metadata.file_path</code>) and when it was loaded. When a number looks wrong in gold, you can trace it back to one daily file.</li>
 </ul>
 <p>The columns are renamed to snake_case on the way in, and nothing else changes: bronze is the raw data, exactly as it came.</p>
-<p>Silver (<code>silver.invoice_lines</code>) is plain Spark. It casts the columns to their types, drops rows without a customer ID (the model is about customers), removes exact duplicate lines, flags returns (in this dataset, invoice numbers that start with <code>C</code>) and adds the line amount, quantity times price. It rebuilds the whole table on each run, which is simple and fast enough here (the raw data is about a million lines); a bigger table would merge only the new rows instead.</p>
+<p>Silver (<code>silver.invoice_lines</code>) is plain Spark. It keeps the columns later steps use (the description and bronze’s two tracking columns stay behind), casts them to their types, drops rows without a customer ID (the model is about customers), removes exact duplicate lines, flags returns (in this dataset, invoice numbers that start with <code>C</code>) and adds the line amount, quantity times price. It rebuilds the whole table on each run, which is simple and fast enough here (the raw data is about a million lines); a bigger table would merge only the new rows instead.</p>
 <p>A crash is the easy failure: the task turns red and everything downstream is skipped. The dangerous failure is bad data that doesn’t crash: an empty file, a column renamed upstream, the same day delivered twice. So <code>src/checks.py</code> runs between the layers and makes bad data fail on purpose:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">check(<span class="ss" style="color: #20794D;
 background-color: null;

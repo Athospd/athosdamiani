@@ -86,8 +86,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-b78bc898bbbbb594d628fcbdab6526fe.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-d37523ae1796207e523ed655a0267782.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../../site_libs/bootstrap/bootstrap-dark-057660471552cae54854ccc628b49136.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-101d0b7cc282e676a942feea72518b6f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-13906a57c65601accddebbee0afe7d47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -453,8 +453,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="data-in-and-making-bad-data-fail" class="level2">
 <h2 class="anchored" data-anchor-id="data-in-and-making-bad-data-fail">Data in, and making bad data fail</h2>
 <p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=87s">▶ Chapter 2</a></p>
-<p><code>src/ingest.py</code> does the first two layers. Here is one run, with a real line from the last day of data followed into silver:</p>
-<p><img src="ingest.png" class="img-fluid" alt="Diagram of one run of ingest.py. Auto Loader skips daily files already in its checkpoint, reads the new one into bronze.invoices as text with its source file and load time, then one real return line (invoice C581490) is shown column by column becoming typed in silver.invoice_lines, with is_return and amount added."></p>
+<p><code>src/ingest.py</code> does the first two layers.</p>
+<p><img src="ingest_bronze.png" class="img-fluid" alt="Diagram of the bronze step of ingest.py. Auto Loader skips daily files already in its checkpoint and reads only the new one into bronze.invoices, keeping the 8 CSV columns as text plus the source file and load time."></p>
 <p>Bronze is Auto Loader (the <code>cloudFiles</code> source) reading the daily CSVs from the landing volume:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>(spark.readStream.<span class="bu">format</span>(<span class="st">"cloudFiles"</span>)</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a> .option(<span class="st">"cloudFiles.format"</span>, <span class="st">"csv"</span>).option(<span class="st">"header"</span>, <span class="st">"true"</span>)</span>
@@ -474,6 +474,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ul>
 <p>The columns are renamed to snake_case on the way in, and nothing else changes: bronze is the raw data, exactly as it came.</p>
 <p>Silver (<code>silver.invoice_lines</code>) is plain Spark. It keeps the columns later steps use (the description and bronze’s two tracking columns stay behind), casts them to their types, drops rows without a customer ID (the model is about customers), removes exact duplicate lines, flags returns (in this dataset, invoice numbers that start with <code>C</code>) and adds the line amount, quantity times price. It rebuilds the whole table on each run, which is simple and fast enough here (the raw data is about a million lines); a bigger table would merge only the new rows instead.</p>
+<p>Here is one real return line from the last day of data, followed column by column:</p>
+<p><img src="ingest_silver.png" class="img-fluid" alt="One real return line, invoice C581490 from invoices_2011-12-09.csv, shown column by column: the text values in bronze become typed values in silver.invoice_lines, the description and the two tracking columns are not kept, and is_return (true) and amount (-23.4) are added."></p>
 <p>A crash is the easy failure: the task turns red and everything downstream is skipped. The dangerous failure is bad data that doesn’t crash: an empty file, a column renamed upstream, the same day delivered twice. So <code>src/checks.py</code> runs between the layers and makes bad data fail on purpose:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>check(<span class="ss">f"silver has rows (</span><span class="sc">{</span>n<span class="sc">}</span><span class="ss">)"</span>, n <span class="op">&gt;</span> <span class="dv">0</span>)</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>check(<span class="ss">f"silver did not shrink (</span><span class="sc">{</span>prev<span class="sc">}</span><span class="ss"> -&gt; </span><span class="sc">{</span>n<span class="sc">}</span><span class="ss">)"</span>, n <span class="op">&gt;=</span> (prev <span class="kw">or</span> <span class="dv">0</span>))</span>

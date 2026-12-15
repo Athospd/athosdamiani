@@ -10,7 +10,650 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Sun, 13 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Tue, 15 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>MLOps on Databricks, end to end: a churn model from raw files to an API</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/thumbnail.png" class="img-fluid"></p>
+<p>I made a <a href="https://www.youtube.com/watch?v=MWecQK2ygQQ">30-minute video</a> that builds an MLOps pipeline on Databricks from start to finish, and I built the pipeline for real so that every number in it comes from a run. The code is on GitHub: <a href="https://github.com/Athospd/churn-mlops-databricks">Athospd/churn-mlops-databricks</a>. This post is the written version: one short section per stage, with the file that does the work and the number it produced. Each section links to its chapter in the video.</p>
+<div class="quarto-video ratio ratio-16x9"><iframe data-external="1" src="https://www.youtube.com/embed/MWecQK2ygQQ" title="" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen=""></iframe></div>
+<section id="the-example" class="level2">
+<h2 class="anchored" data-anchor-id="the-example">The example</h2>
+<p>An online retailer wants to know which customers are about to stop buying. Churn here means no order in the next 90 days, so it’s a yes-or-no classification.</p>
+<p>The data is <a href="https://archive.ics.uci.edu/dataset/502/online+retail+ii">UCI Online Retail II</a> (CC BY 4.0): 1,067,371 invoice lines from a UK online shop, 5,942 customers, December 2009 to December 2011. <code>scripts/replay.py</code> uploads it to a Unity Catalog volume as one CSV per day, the way an export job would drop them. Every customer gets one row per monthly snapshot: features computed from what happened before the snapshot date, and a label from the 90 days after it.</p>
+<p>Everything runs on Databricks Free Edition, with one catalog per environment: <code>churn_dev</code>, <code>churn_staging</code> and <code>churn_prod</code>.</p>
+</section>
+<section id="the-map" class="level2">
+<h2 class="anchored" data-anchor-id="the-map">The map</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=0s">▶ Chapter 1</a></p>
+<p>The road: ingest the data, check it, turn it into features, train and track models, register the best one, promote it, serve it, watch it. Monitoring feeds back into training, so it’s a loop, not a line.</p>
+<p>In the repo, the road is two Lakeflow Jobs declared in <code>databricks.yml</code>, a Databricks Asset Bundle. The training job runs weekly:</p>
+<pre><code>ingest -&gt; check_silver -&gt; features -&gt; check_gold -&gt; train -&gt; validate -&gt; serve -&gt; load_test</code></pre>
+<p>The daily job reuses the first four tasks and then scores and monitors:</p>
+<pre><code>ingest -&gt; check_silver -&gt; features -&gt; check_gold -&gt; score -&gt; monitor</code></pre>
+<p>Each task is a plain Python file. This is how the bundle chains two of them:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb3-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">task_key</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> train</span></span>
+<span id="cb3-2"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">depends_on</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[{</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">task_key</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> check_gold</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">}]</span></span>
+<span id="cb3-3"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">environment_key</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> default</span></span>
+<span id="cb3-4"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">  </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">spark_python_task</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span></span>
+<span id="cb3-5"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">python_file</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> src/train.py</span></span>
+<span id="cb3-6"><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">    </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">parameters</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"${var.catalog}"</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span></span></code></pre></div></div>
+<p>The catalog is a variable, and the bundle’s targets (<code>dev</code>, <code>staging</code>, <code>prod</code>) set it. The same files run in every environment. The schedules ship paused, because the Free Edition quota is small.</p>
+</section>
+<section id="data-in-and-making-bad-data-fail" class="level2">
+<h2 class="anchored" data-anchor-id="data-in-and-making-bad-data-fail">Data in, and making bad data fail</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=87s">▶ Chapter 2</a></p>
+<p><code>src/ingest.py</code> reads the landing folder with Auto Loader. It remembers the files it has seen, so each run reads only the new ones. Bronze keeps the raw rows plus the file name and load time; silver types them, drops rows without a customer, removes duplicate lines and flags returns.</p>
+<p>A crash is the easy failure: the task turns red and everything downstream is skipped. The dangerous failure is bad data that doesn’t crash: an empty file, a column renamed upstream, the same day delivered twice. So <code>src/checks.py</code> runs between the layers and makes bad data fail on purpose:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">check(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"silver has rows (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>n<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">)"</span>, n <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb4-2">check(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"silver did not shrink (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>prev<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;"> -&gt; </span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>n<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">)"</span>, n <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> (prev <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">or</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>))</span>
+<span id="cb4-3">nulls <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> spark.sql(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"SELECT count_if(customer_id IS NULL OR invoice IS NULL "</span></span>
+<span id="cb4-4">                  <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"OR invoice_ts IS NULL) FROM </span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>t<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>).first()[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]</span>
+<span id="cb4-5">check(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"no null keys or timestamps (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>nulls<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">)"</span>, nulls <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span>
+<span id="cb4-6">future <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> spark.sql(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"SELECT count_if(invoice_ts &gt; current_timestamp()) "</span></span>
+<span id="cb4-7">                   <span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"FROM </span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>t<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>).first()[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]</span>
+<span id="cb4-8">check(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"no invoices dated in the future (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>future<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">)"</span>, future <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>)</span></code></pre></div></div>
+<p>One false check, and the job stops before gold. These checks test the data on every run. Unit tests, which test the code, come later.</p>
+<p>The chapter also covers what the repo doesn’t build: where dbt fits, and the checklist for integrating a new data source (a data contract, a landing zone, idempotent loads, quarantine, backfill and reconciliation).</p>
+</section>
+<section id="features-correct-in-time" class="level2">
+<h2 class="anchored" data-anchor-id="features-correct-in-time">Features, correct in time</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=428s">▶ Chapter 3</a></p>
+<p>A model doesn’t eat raw events. It eats features: days since the last order, orders in the last 90 days, average basket, share of lines returned. The classic bug is computing a feature one way for training and another way for serving.</p>
+<p><code>src/features.py</code> writes one feature table that training and serving both read. A Delta table becomes a feature table when it has a primary key in Unity Catalog. Here the key is the customer and the snapshot date, marked as a time series:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">fe.create_table(</span>
+<span id="cb5-2">    name<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>table,</span>
+<span id="cb5-3">    primary_keys<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"customer_id"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"snapshot_date"</span>],</span>
+<span id="cb5-4">    timeseries_column<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"snapshot_date"</span>,</span>
+<span id="cb5-5">    df<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>features,</span>
+<span id="cb5-6">    description<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"Customer purchase behaviour at monthly snapshots (Online Retail II)."</span>)</span></code></pre></div></div>
+<p>Databricks records that key but doesn’t enforce it, which is why the gold check fails the job if a customer appears twice on the same date.</p>
+<p>The time series column is what makes the training set honest. A point-in-time lookup only uses what was known on each snapshot date. Here is one real customer from <code>churn_dev.gold.customer_features</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 15%">
+<col style="width: 21%">
+<col style="width: 21%">
+<col style="width: 21%">
+<col style="width: 21%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>snapshot</th>
+<th style="text-align: right;">days since last order</th>
+<th style="text-align: right;">orders in last 90 days</th>
+<th style="text-align: right;">avg basket (£)</th>
+<th style="text-align: right;">churn</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2011-01-01</td>
+<td style="text-align: right;">43</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">284.5</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td>2011-02-01</td>
+<td style="text-align: right;">74</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">284.5</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td>2011-03-01</td>
+<td style="text-align: right;">102</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">284.5</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td>2011-04-01</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">311.9</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>On March 1 this customer had gone 102 days without an order, yet the label is 0: they ordered again on March 23. The features look back and the label looks forward. A join that ignored time would let April’s order leak into March’s features.</p>
+<p>I built a feature table, the older of the two options. The <a href="https://docs.databricks.com/aws/en/machine-learning/feature-store/">Databricks docs</a> now recommend Feature Views for new use cases, where you declare the feature and Databricks computes and publishes it.</p>
+</section>
+<section id="train-tune-track" class="level2">
+<h2 class="anchored" data-anchor-id="train-tune-track">Train, tune, track</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=640s">▶ Chapter 4</a></p>
+<p><code>src/train.py</code> builds the training set from the labels and a list of feature lookups, and the feature store does the point-in-time join:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">training_set <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> fe.create_training_set(</span>
+<span id="cb6-2">    df<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>spark.table(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>cat<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">.gold.churn_labels"</span>),</span>
+<span id="cb6-3">    feature_lookups<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[FeatureLookup(</span>
+<span id="cb6-4">        table_name<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>cat<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">.gold.customer_features"</span>,</span>
+<span id="cb6-5">        lookup_key<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"customer_id"</span>,</span>
+<span id="cb6-6">        timestamp_lookup_key<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"snapshot_date"</span>,</span>
+<span id="cb6-7">        feature_names<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>FEATURES)],</span>
+<span id="cb6-8">    label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"churn"</span>)</span></code></pre></div></div>
+<p>The split is by time: train on the older months, validate on the last three. The training set is small enough for pandas, so the heavy work stays in Spark and only the result is converted. Optuna runs 30 trials of LightGBM, each logged as a child run in MLflow. The winner is refit and logged with <code>fe.log_model</code>, so the model carries its feature lookups and can fetch its own features at scoring time. It is registered in Unity Catalog with the <code>challenger</code> alias.</p>
+<p>Validation AUC on the last three labelled months, from the dev experiment (queried 2026-12-11):</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>model</th>
+<th style="text-align: right;">validation AUC</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>recency alone (days since last order)</td>
+<td style="text-align: right;">0.744</td>
+</tr>
+<tr class="even">
+<td>LightGBM, default settings</td>
+<td style="text-align: right;">0.797</td>
+</tr>
+<tr class="odd">
+<td>LightGBM, 30 Optuna trials</td>
+<td style="text-align: right;">0.803</td>
+</tr>
+</tbody>
+</table>
+<p>That’s 47,343 training rows and 12,996 validation rows, with 62% churners in validation. Most of the gain comes from the model, not from the tuning.</p>
+<p>The model returns a probability, not a decision. Where to cut is a business question: a missed churner costs a customer, a false alarm costs a discount.</p>
+</section>
+<section id="the-promotion-gate" class="level2">
+<h2 class="anchored" data-anchor-id="the-promotion-gate">The promotion gate</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1023s">▶ Chapter 5</a></p>
+<p>Everything downstream asks the registry for the <code>champion</code> alias, never for a version number. Promoting is moving the alias, and rolling back is moving it back.</p>
+<p><code>src/validate.py</code> scores the challenger and the champion on the same rows (the last three labelled months) through <code>score_batch</code>, the same path as batch scoring, and checks that every prediction is a probability. The decision itself is a ten-line file, <code>src/gate.py</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1">MAX_AUC_DROP <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.005</span></span>
+<span id="cb7-2"></span>
+<span id="cb7-3"></span>
+<span id="cb7-4"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> decide(chall_auc, champ_auc, baseline_auc, max_drop<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MAX_AUC_DROP):</span>
+<span id="cb7-5">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""True if the challenger should become champion. champ_auc is None when there is no champion yet."""</span></span>
+<span id="cb7-6">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> champ_auc <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">is</span> <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">None</span>:</span>
+<span id="cb7-7">        <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> chall_auc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> baseline_auc</span>
+<span id="cb7-8">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> chall_auc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;=</span> champ_auc <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
+<p>It has no Spark and no MLflow, so <code>tests/test_gate.py</code> checks it in milliseconds on every pull request. That matters because a buggy gate fails quietly: flip the comparison and the job still ends green, promoting a worse model on schedule. A staging run can’t catch that; a unit test can:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> test_drop_beyond_tolerance_keeps_champion():</span>
+<span id="cb8-2">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">assert</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">not</span> decide(<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.80</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span> <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> MAX_AUC_DROP, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.80</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.74</span>)</span></code></pre></div></div>
+<p>Databricks recommends promoting code, not models: the same training code moves from dev to staging to prod, and prod trains its own model on prod data.</p>
+</section>
+<section id="git-and-cicd" class="level2">
+<h2 class="anchored" data-anchor-id="git-and-cicd">Git and CI/CD</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1266s">▶ Chapter 6</a></p>
+<p><code>.github/workflows/ci.yml</code> has two jobs. A pull request runs the unit tests, then deploys the bundle to staging and runs both jobs end to end there. A merge to <code>main</code> does the same in prod:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb9-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">run</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> databricks bundle validate -t "$TARGET"</span></span>
+<span id="cb9-2"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">run</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> databricks bundle deploy -t "$TARGET"</span></span>
+<span id="cb9-3"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">run</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> databricks bundle run churn_pipeline -t "$TARGET"</span></span>
+<span id="cb9-4"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">-</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> </span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">run</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">:</span><span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;"> databricks bundle run churn_daily -t "$TARGET"</span></span></code></pre></div></div>
+<p>GitHub logs in as a service principal, with its client ID and secret stored in GitHub’s encrypted secrets, never in the code. The repo has had four pull requests so far. All eight runs end green, but three of them failed on the first attempt and passed when rerun.</p>
+<p>One of those failures was the first deploy to prod: the pipeline trained and validated fine, then the <code>serve</code> task timed out after five minutes. Nothing broke, because the endpoint is only touched after the model is validated, and the old champion keeps answering until the new one is ready. To undo a bad model, move the alias back and rerun the serve step. To undo bad code, revert the commit.</p>
+</section>
+<section id="serve-it-measure-it" class="level2">
+<h2 class="anchored" data-anchor-id="serve-it-measure-it">Serve it, measure it</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1445s">▶ Chapter 7</a></p>
+<p>If the retention team works from a list every morning, a nightly batch is cheaper than an API. <code>src/score.py</code> asks the registry for the champion and passes only the keys; the features are joined with the same lookups used in training:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1">scored <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> FeatureEngineeringClient().score_batch(</span>
+<span id="cb10-2">    model_uri<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"models:/</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>MODEL<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">/</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>version<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>, df<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>keys, result_type<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"double"</span>)</span></code></pre></div></div>
+<p>Each row records the model version that produced it. A rerun deletes that snapshot first, so it never doubles the rows.</p>
+<p>For real-time answers, <code>src/serve.py</code> publishes the feature table to an online store and points a Model Serving endpoint at the champion version. The caller sends a customer ID and an as-of date, and the endpoint fetches the features itself. It scales to zero when idle.</p>
+<p><code>src/load_test.py</code> runs right after the endpoint is updated. It sends 300 real customer IDs, 4 at a time, after a few warm-up calls, and fails the task if the 99th percentile is above 500 ms. The dev endpoint, serving version 3:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th></th>
+<th style="text-align: right;">latency</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>first request</td>
+<td style="text-align: right;">169 ms</td>
+</tr>
+<tr class="even">
+<td>p50</td>
+<td style="text-align: right;">30 ms</td>
+</tr>
+<tr class="odd">
+<td>p95</td>
+<td style="text-align: right;">60 ms</td>
+</tr>
+<tr class="even">
+<td>p99</td>
+<td style="text-align: right;">101 ms</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="watch-it-close-the-loop" class="level2">
+<h2 class="anchored" data-anchor-id="watch-it-close-the-loop">Watch it, close the loop</h2>
+<p><a href="https://www.youtube.com/watch?v=MWecQK2ygQQ&amp;t=1646s">▶ Chapter 8</a></p>
+<p><code>src/monitor.py</code> sets up data profiling (formerly Lakehouse Monitoring) on the predictions table, by snapshot month. These are the champion’s monthly averages from <code>churn_dev.gold.churn_predictions</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 15%">
+<col style="width: 21%">
+<col style="width: 21%">
+<col style="width: 21%">
+<col style="width: 21%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>snapshot</th>
+<th style="text-align: right;">customers</th>
+<th style="text-align: right;">mean P(churn)</th>
+<th style="text-align: right;">days since last order</th>
+<th style="text-align: right;">orders in last 90 days</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2011-09-01</td>
+<td style="text-align: right;">4,335</td>
+<td style="text-align: right;">0.586</td>
+<td style="text-align: right;">144.5</td>
+<td style="text-align: right;">0.91</td>
+</tr>
+<tr class="even">
+<td>2011-10-01</td>
+<td style="text-align: right;">4,370</td>
+<td style="text-align: right;">0.579</td>
+<td style="text-align: right;">134.2</td>
+<td style="text-align: right;">0.99</td>
+</tr>
+<tr class="odd">
+<td>2011-11-01</td>
+<td style="text-align: right;">4,349</td>
+<td style="text-align: right;">0.568</td>
+<td style="text-align: right;">116.5</td>
+<td style="text-align: right;">1.12</td>
+</tr>
+<tr class="even">
+<td>2011-12-01</td>
+<td style="text-align: right;">4,298</td>
+<td style="text-align: right;">0.544</td>
+<td style="text-align: right;">91.5</td>
+<td style="text-align: right;">1.46</td>
+</tr>
+</tbody>
+</table>
+<p>The inputs drift (customers order more often before Christmas), and the predictions follow: the average predicted churn falls every month. That is data drift and prediction drift.</p>
+<p>The real test is the labels. Ninety days after a snapshot, we know who actually stopped buying, and we can measure the model in production instead of on old validation data. The dataset ends in December 2011, so for these snapshots that day never comes. In a live system, it’s the check that matters most.</p>
+<p>Retraining here is simply weekly. Either way, a new model is a challenger and goes through the same gate.</p>
+</section>
+<section id="free-edition-limits" class="level2">
+<h2 class="anchored" data-anchor-id="free-edition-limits">Free Edition limits</h2>
+<p>Everything above ran on Databricks Free Edition. Its limits shaped a few choices:</p>
+<ul>
+<li>Compute is serverless only.</li>
+<li>Few serving endpoints can be active at once. That timed-out prod deploy was trying to create a third one, so now only prod keeps an endpoint; staging creates one for its load test and CI deletes it afterwards.</li>
+<li>Monitoring reads the batch predictions table rather than a log of the endpoint’s requests.</li>
+</ul>
+</section>
+<section id="what-carries-over" class="level2">
+<h2 class="anchored" data-anchor-id="what-carries-over">What carries over</h2>
+<p>Swap the model and the rest stays the same. A PyTorch model is tracked and registered the same way. A survival model fits in a small custom class, and the gate checks a concordance index instead of AUC.</p>
+<p>None of these pieces is hard on its own. MLOps is making them run together, every day, without anyone clicking. The <a href="https://www.youtube.com/watch?v=MWecQK2ygQQ">video</a> walks through each of them, and the <a href="https://github.com/Athospd/churn-mlops-databricks">repo</a> has all the code and every number above. It draws on my own study notes and my work on fraud models, plus <a href="https://github.com/databricks/mlops-stacks">Databricks MLOps Stacks</a> and the <a href="https://docs.databricks.com/">Databricks</a> and <a href="https://mlflow.org/docs/latest/">MLflow</a> documentation.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>machine learning</category>
+  <category>mlops</category>
+  <category>databricks</category>
+  <category>python</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/</guid>
+  <pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-15-mlops-on-databricks/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>One neuron, two answers: bootstrapping a tiny neural network</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -13641,805 +14284,6 @@ font-style: inherit;">collect</span>(monthly)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/</guid>
   <pubDate>Tue, 17 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-17-parquet-sql-from-r/parquet-sql.png" medium="image" type="image/png" height="81" width="144"/>
-</item>
-<item>
-  <title>Neural Style Transfer with Torch</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(torch)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(torchvision)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(zeallot)</span>
-<span id="cb1-4">device <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_device</span>(<span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cuda_is_available</span>()) <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cuda"</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">else</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cpu"</span>)</span>
-<span id="cb1-5">cpu <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_device</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cpu"</span>)</span></code></pre></div></div>
-</div>
-<p>Neural Style Transfer is one of the most fun and “artistic” techniques in deep learning. The image below sums up what we are going to do.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/nst.webp" class="img-fluid figure-img"></p>
-<figcaption>content</figcaption>
-</figure>
-</div>
-<p>You give the neural network two images, <code>style</code> and <code>content</code>, and the result is the <code>content</code> image in the style of <code>style</code>. It’s like an Instagram filter, but with the style of your favorite artist =P.</p>
-<p>This post adapts to R + torch an exercise from the <a href="https://www.coursera.org/learn/convolutional-neural-networks/">deeplearning.ai ‘Convolutional Neural Networks’ course</a> that I took, originally in Python + tensorflow. When I started writing this post, I meant to make it as didactic as possible, but I don’t think I could beat the Coursera course, so I’ll stick to the main points and comment the code for anyone who wants to create their own images! Also, <a href="https://www.youtube.com/watch?v=iAyL5iCWWAs">this video (in Portuguese) gives a summary of the NST strategy.</a></p>
-<p>PS: while writing this post I found out that Daniel had already written <a href="https://torchvision.mlverse.org/articles/examples/style-transfer.html">a little NST example for torchvision.</a> I stole part of the code from there haha.</p>
-<section id="key-concepts-and-ideas" class="level2">
-<h2 class="anchored" data-anchor-id="key-concepts-and-ideas">Key concepts and ideas</h2>
-<p>The idea is to generate a <code>generated</code> image G whose content is similar to <code>content</code> C and whose style is similar to <code>style</code> S. Content and style are usually extracted from a pre-trained convnet. The original paper <span class="citation" data-cites="gatys2015neural">(Gatys et al. 2015)</span> uses VGG19, which already comes with {torchvision}.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># VGG19 model</span></span>
-<span id="cb2-2">vgg <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_vgg19</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">pretrained =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>features<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">device =</span> device)</span>
-<span id="cb2-3"></span>
-<span id="cb2-4"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># freezing the weights</span></span>
-<span id="cb2-5">vgg<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>parameters <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> purrr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">walk</span>(<span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(param) param<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">requires_grad_</span>(<span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>))</span></code></pre></div></div>
-</div>
-<p>So VGG19 will give us the features, and now we need to define cost functions to find the image with the best trade-off between the content of one image and the style of another. Building the algorithm can be split into three parts:</p>
-<ul>
-<li><code>content</code> cost function: <img src="https://latex.codecogs.com/png.latex?L_%7Bcontent%7D(C,%20G)"></li>
-<li><code>style</code> cost function: <img src="https://latex.codecogs.com/png.latex?L_%7Bstyle%7D(S,%20G)"></li>
-<li>Overall cost function: <img src="https://latex.codecogs.com/png.latex?L(G)%20=%20%5Calpha%20L_%7Bcontent%7D(C,%20G)%20+%20%5Cbeta%20L_%7Bstyle%7D(S,%20G)"></li>
-</ul>
-<section id="content-cost-function" class="level3">
-<h3 class="anchored" data-anchor-id="content-cost-function"><code>content</code> cost function</h3>
-<p>On choosing shallow versus deep layers:</p>
-<ul>
-<li>The first layers of a convolutional network tend to extract more basic patterns, such as edges and simple textures.</li>
-<li>Deeper layers usually capture more sophisticated features, such as detailed textures and objects.</li>
-</ul>
-<p>As for picking a middle layer: we want the <code>generated</code> image to have content similar to <code>content</code>. The strategy is:</p>
-<ol type="1">
-<li>choose one layer of the network to represent this “content”.</li>
-<li>take that layer for each of the <code>content</code> and <code>generated</code> images.</li>
-<li>make the network force these two layers to be as similar as possible.</li>
-</ol>
-<p>So the cost function that reflects point (3) can simply be the mean squared error between the pixels of that layer:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">content_loss <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(content_layer, generated_layer) {</span>
-<span id="cb3-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nnf_mse_loss</span>(content_layer, generated_layer)</span>
-<span id="cb3-3">}</span></code></pre></div></div>
-</div>
-<p>NOTE: In practice, you’ll get the “coolest” result if you <strong>choose layers from the middle</strong>: not too shallow, not too deep. Since VGG19 has 37 layers, the chosen one could be, for example, layer 14.</p>
-</section>
-<section id="style-cost-function" class="level3">
-<h3 class="anchored" data-anchor-id="style-cost-function"><code>style</code> cost function</h3>
-<p>The purpose of the <code>style</code> cost function is to minimize the distance between the so-called <em>Gram matrices</em> of the <code>style</code> and <code>generated</code> images.</p>
-<section id="gram-matrix" class="level4">
-<h4 class="anchored" data-anchor-id="gram-matrix">Gram matrix</h4>
-<p>In the literature, the style matrix is called the <em>Gram matrix</em>. In mathematics, given a set of vectors, the <em>Gram matrix</em> is the matrix of the inner products of every pair of those vectors. It’s like a correlation matrix, but without centering by the mean. In practice, you take a layer of the network, reshape it into a 2D tensor (a matrix) and compute <img src="https://latex.codecogs.com/png.latex?A%20*%20A%5ET">.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">gram_matrix <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(tensor) {</span>
-<span id="cb4-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(b,c,h,w) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&lt;-%</span> tensor<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">size</span>()</span>
-<span id="cb4-3">  tensor <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> tensor<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">view</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(c, h<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>w))</span>
-<span id="cb4-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_matmul</span>(tensor, tensor<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">t</span>())<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span>(h<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>w)</span>
-<span id="cb4-5">}</span></code></pre></div></div>
-</div>
-<p>The cost function <img src="https://latex.codecogs.com/png.latex?L_%7Bstyle%7D(S,%20G)"> is the good old mean squared error between the <em>Gram matrices</em>.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">style_loss <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(style_layer, generated_layer) {</span>
-<span id="cb5-2">  style_gram <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gram_matrix</span>(style_layer)</span>
-<span id="cb5-3">  generated_gram <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">gram_matrix</span>(generated_layer)</span>
-<span id="cb5-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nnf_mse_loss</span>(style_gram, generated_gram)</span>
-<span id="cb5-5">}</span></code></pre></div></div>
-</div>
-</section>
-<section id="style-layers" class="level4">
-<h4 class="anchored" data-anchor-id="style-layers">Style layers</h4>
-<p>Instead of one, we take five intermediate layers of the network and compute the distances between their <em>Gram matrices</em>. The cost function then becomes a weighted sum of these five distances: <img src="https://latex.codecogs.com/png.latex?L_%7Bstyle%7D(S,%20G)%20=%20%5Csum_%7Bl=1%7D%5E%7B5%7D%5Clambda%5E%7B%5Bl%5D%7DL_%7Bstyle%7D%5E%7B%5Bl%5D%7D(S,G)"></p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">style_layers <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">7</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">21</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">29</span>) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># choice of VGG layers</span></span>
-<span id="cb6-2">lambdas <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1e5</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">^</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># weights for each layer in the final style</span></span></code></pre></div></div>
-</div>
-<p>Now it’s worth creating an nn_module() that returns the intermediate layers of the network (VGG19, in this case). The <code>layers_out</code> argument lets us choose which layers we want back.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1">features <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nn_module</span>(</span>
-<span id="cb7-2">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">initialize =</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(convnet) {</span>
-<span id="cb7-3">    <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># could be any pre-trained convnet. We'll use VGG19</span></span>
-<span id="cb7-4">    self<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>convnet <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> convnet</span>
-<span id="cb7-5">  },</span>
-<span id="cb7-6">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">forward =</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(img, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">layers_out =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>) {</span>
-<span id="cb7-7">    layers <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq_along</span>(self<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>convnet) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># 1 to 37</span></span>
-<span id="cb7-8">    <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is.null</span>(layers_out)) layers_out <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> layers</span>
-<span id="cb7-9">    conv_outs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> purrr<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">accumulate</span>(layers, <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span>self<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>convnet[[.y]](.x), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.init =</span> img) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># list of 37 tensors</span></span>
-<span id="cb7-10">    conv_outs[layers_out] <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># list with only the selected layers</span></span>
-<span id="cb7-11">  }</span>
-<span id="cb7-12">)</span></code></pre></div></div>
-</div>
-</section>
-</section>
-</section>
-<section id="optimization" class="level2">
-<h2 class="anchored" data-anchor-id="optimization">Optimization</h2>
-<p>Below is the commented code to run the optimization.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># helper functions</span></span>
-<span id="cb8-2">to_r <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(x) <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.numeric</span>(x<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">device =</span> cpu))</span>
-<span id="cb8-3"></span>
-<span id="cb8-4">plot_image <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(tensor) {</span>
-<span id="cb8-5">  im <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> tensor<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">device =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cpu"</span>)[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>,..]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span></span>
-<span id="cb8-6">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">permute</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>))<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span></span>
-<span id="cb8-7">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">device =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"cpu"</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span></span>
-<span id="cb8-8">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">clamp</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># make it [0,1]</span></span>
-<span id="cb8-9">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.array</span>()</span>
-<span id="cb8-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">par</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mar =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>))</span>
-<span id="cb8-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">plot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.raster</span>(im))</span>
-<span id="cb8-12">}</span>
-<span id="cb8-13"></span>
-<span id="cb8-14">load_image <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(path, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">geometry =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"250x200"</span>) {</span>
-<span id="cb8-15">  img <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> path <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-16">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">magick_loader</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-17">    magick<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">image_resize</span>(geometry) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-18">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">transform_to_tensor</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb8-19">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_unsqueeze</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb8-20"></span>
-<span id="cb8-21">  img<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">to</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">device =</span> device)</span>
-<span id="cb8-22">}</span></code></pre></div></div>
-</div>
-<p>The parameters and inputs worth experimenting with are:</p>
-<ul>
-<li><code>content</code> and <code>style</code>: the input images, one for content and one for style.</li>
-<li><code>content_layer</code>: the VGG19 layer used to extract the content of the content image.</li>
-<li><code>style_layers</code>: the VGG19 layers used to extract the style of the style image.</li>
-<li><code>lambdas</code>: the weight of each style feature in the optimization.</li>
-<li><code>content_weight</code>: the weight of the content features in the optimization.</li>
-<li><code>style_weight</code>: the (overall) weight of the style features in the optimization.</li>
-</ul>
-<p>Two other parameters that drastically affect the result are the dimensions of the two input images. In the code below, <code>"400x400"</code> and <code>"350x500"</code> can be swapped for other dimensions to get different results.</p>
-<p>While creating, you’ll be tweaking these parameters all the time!</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># INPUT: content and style images</span></span>
-<span id="cb9-2">content <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">load_image</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"content/posts/2021-02-22-neural-style-transfer/cristoredentor3.jpg"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"400x400"</span>)</span>
-<span id="cb9-3">style <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">load_image</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"content/posts/2021-02-22-neural-style-transfer/vangogh_starry_night.jpg"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"350x500"</span>)</span>
-<span id="cb9-4"></span>
-<span id="cb9-5"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># style and content feature setup</span></span>
-<span id="cb9-6">content_layer <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">14</span></span>
-<span id="cb9-7">style_layers <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">7</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">12</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">21</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">29</span>)</span>
-<span id="cb9-8">lambdas <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1e5</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">10</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">^</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)</span>
-<span id="cb9-9">content_weight <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span></span>
-<span id="cb9-10">style_weight <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4e-1</span></span></code></pre></div></div>
-</div>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/cristoredentor3.webp" class="img-fluid figure-img"></p>
-<figcaption>content</figcaption>
-</figure>
-</div>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/vangogh_starry_night.webp" class="img-fluid figure-img"></p>
-<figcaption>style</figcaption>
-</figure>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># FEATURES: extracted from VGG19</span></span>
-<span id="cb10-2">vgg_features <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">features</span>(vgg)</span>
-<span id="cb10-3">content_features <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">vgg_features</span>(content, content_layer)</span>
-<span id="cb10-4">style_features <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">vgg_features</span>(style, style_layers)</span>
-<span id="cb10-5"></span>
-<span id="cb10-6"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># OUTPUT: generated image</span></span>
-<span id="cb10-7">generated <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_clone</span>(content)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">requires_grad_</span>(<span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">TRUE</span>)</span>
-<span id="cb10-8">optim <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">optim_adam</span>(generated, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lr =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.02</span>)</span>
-<span id="cb10-9">lr_scheduler <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lr_step</span>(optim, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.9</span>)</span>
-<span id="cb10-10"></span>
-<span id="cb10-11"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># optimization loop</span></span>
-<span id="cb10-12"><span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span>(step <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq_len</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8000</span>)) {</span>
-<span id="cb10-13">  optim<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">zero_grad</span>()</span>
-<span id="cb10-14">  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># update the features of the image being generated</span></span>
-<span id="cb10-15">  generated_features <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">vgg_features</span>(generated, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(content_layer, style_layers))</span>
-<span id="cb10-16"></span>
-<span id="cb10-17">  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># losses</span></span>
-<span id="cb10-18">  LC <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">content_loss</span>(content_features[[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]], generated_features[[<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]])</span>
-<span id="cb10-19">  LS <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span></span>
-<span id="cb10-20">  <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span>(i <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">seq_along</span>(lambdas))</span>
-<span id="cb10-21">    LS <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> LS <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> lambdas[i]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">style_loss</span>(style_features[[i]], generated_features[<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>][[i]])</span>
-<span id="cb10-22"></span>
-<span id="cb10-23">  loss <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> content_weight <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> LC <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> style_weight <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> LS</span>
-<span id="cb10-24"></span>
-<span id="cb10-25">  loss<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">backward</span>()</span>
-<span id="cb10-26">  optim<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step</span>()</span>
-<span id="cb10-27">  lr_scheduler<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step</span>()</span>
-<span id="cb10-28"></span>
-<span id="cb10-29">  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># feedback</span></span>
-<span id="cb10-30">  <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">if</span>(step <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%%</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>) {</span>
-<span id="cb10-31">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cat</span>(glue<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">glue</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"LC = {to_r(LC)} - LS = {to_r(LS)} - Loss = {to_r(loss)}</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">\n\n</span><span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"</span>))</span>
-<span id="cb10-32">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">plot_image</span>(generated)</span>
-<span id="cb10-33">  }</span>
-<span id="cb10-34">}</span>
-<span id="cb10-35"></span>
-<span id="cb10-36"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># final image</span></span>
-<span id="cb10-37"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">plot_image</span>(generated)</span></code></pre></div></div>
-</div>
-<pre><code>LC = 2.70741701126099 - LS = 36.7998428344727 - Loss = 20.1347713470459
-LC = 2.61282753944397 - LS = 24.3190288543701 - Loss = 14.9532661437988
-LC = 2.54735898971558 - LS = 19.7909469604492 - Loss = 13.0110969543457
-LC = 2.49572896957397 - LS = 16.9353790283203 - Loss = 11.7656097412109
-LC = 2.44669985771179 - LS = 16.6177845001221 - Loss = 11.5405139923096</code></pre>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/cristoredentorfinal.webp" class="img-fluid"></p>
-<p>So, does it look like a painting? Tell us what you think! Try it with your own images and share them with us =). Learning how NST works is a great exercise for improving your understanding of deep learning models in general, especially how we can design cost functions specialized for a given context.</p>
-</section>
-<section id="learn-deep-learning-with-curso-r" class="level2">
-<h2 class="anchored" data-anchor-id="learn-deep-learning-with-curso-r">Learn Deep Learning with Curso-R</h2>
-<p>If you want to get into the amazing world of deep networks, our <a href="https://www.curso-r.com/cursos/deep-learning/">Deep Learning</a> course is the best way in. Check it out!</p>
-
-
-
-</section>
-
-<div id="quarto-appendix" class="default"><section class="quarto-appendix-contents" id="quarto-bibliography"><h2 class="anchored quarto-appendix-heading">References</h2><div id="refs" class="references csl-bib-body hanging-indent">
-<div id="ref-gatys2015neural" class="csl-entry">
-Gatys, Leon A., Alexander S. Ecker, and Matthias Bethge. 2015. <em>A Neural Algorithm of Artistic Style</em>. <a href="https://arxiv.org/abs/1508.06576">https://arxiv.org/abs/1508.06576</a>.
-</div>
-</div></section></div> ]]></description>
-  <category>analysis</category>
-  <category>concepts</category>
-  <category>tutorials</category>
-  <category>deep learning</category>
-  <category>torch</category>
-  <category>neural style transfer</category>
-  <category>modeling</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/</guid>
-  <pubDate>Mon, 22 Feb 2021 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2021-02-22-neural-style-transfer/cristoredentorfinal.webp" medium="image" type="image/webp"/>
 </item>
 </channel>
 </rss>

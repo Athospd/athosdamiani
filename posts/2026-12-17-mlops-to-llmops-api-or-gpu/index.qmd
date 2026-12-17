@@ -99,4 +99,4 @@ All of this part's API calls, the test calls included, cost under $0.60.
 - **Is the bigger model worth it?** Not measurably, here. Before paying 20 times more, write questions the smaller model fails.
 - **What's different about evaluating an API model?** You can't fix its sampling, so the text changes between runs. Grade facts, not strings, and measure the run-to-run variation as in part 5.
 
-Next in the series: part 7, monitoring an LLM feature without labels, and guardrails. The churn model gets its labels a month later; the docs assistant never gets them.
+Next in the series: [part 7, monitoring an LLM feature without labels, and guardrails](../2026-12-17-mlops-to-llmops-monitoring/). The churn model gets its labels a month later; the docs assistant never gets them.

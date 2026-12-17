@@ -41,7 +41,7 @@ replayed 399 recorded answers from 15 runs
   the 4 answers the no-way-out prompt broke in part 5: guardrails catch 4
 ```
 
-Most of the 32 failing answers were already refusals, from a retrieval miss or a too-cautious model. A guardrail can only turn an answer into a refusal, so the number that matters is the 12 failing answers the model actually gave. The guardrails catch 6 of them:
+Most of the 32 failing answers were already refusals, from a retrieval miss or a too-cautious model. A guardrail can only turn an answer into a refusal, so the number that matters is the 12 failing answers the model actually gave. The guardrails catch 6 of them, all through the "says not covered" check:
 
 - the 4 from part 5's prompt without a way out, including the invented "approximately 400,506 transactions";
 - 2 where Haiku and Sonnet said, correctly, that the excerpts don't explain `--kubelet-insecure-tls`, while flagging the answer as answered.
@@ -50,7 +50,7 @@ The other 6 are wrong answers that look like right ones, and nothing cheap in co
 
 The price is 1 of 367 good answers. Haiku answered the duplicate-file question correctly, then added "the docs do not say explicitly what happens if the same data arrives under a different file name". That honest caveat matches the regular expression, so the answer would become a refusal. I'd accept that trade here, and the number is what lets me decide.
 
-The citation check never fired. With the schema and these prompts, the models didn't cite chunks they weren't given. It stays, because it costs nothing.
+The other two checks added nothing on these runs. The number check fired once, on the 400,506 answer the first check had already caught; its own catch came later, in week 2 below. The citation check never fired. The one bad citation in part 5, `['']` from the on-call answer, came with `not_in_docs` set to true, and the guardrails leave refusals alone. Both checks stay, because they cost nothing.
 
 ## The check before the model: distance doesn't do what I hoped
 
@@ -116,7 +116,7 @@ So the refusal rate told me something was wrong, and its drop told me the fix wo
 ## What I can answer now
 
 - **How do you monitor an LLM feature without labels?** Log what you can see on every answer: whether it refused, how far the question was from the docs, which guardrails fired, latency and tokens. Watch the refusal rate first. In this simulated week it moved from 25% to 70% when the docs fell behind, while distance barely moved. Then label a small sample each week, because only the labels say whether the answers are right.
-- **Which guardrails are worth having?** The ones you've scored. Here, two checks in a few lines of Python caught 6 of the 12 wrong answers that reached the user, and every bad answer from the risky prompt in part 5, at the cost of 1 good answer in 367. A distance threshold before the model caught off-topic questions, but it can't tell an answerable question from an unanswerable one.
+- **Which guardrails are worth having?** The ones you've scored. Here, one regular expression caught 6 of the 12 wrong answers that reached the user, including every bad answer from the risky prompt in part 5, at the cost of 1 good answer in 367. A number check caught an invented figure in week 2. A distance threshold before the model caught off-topic questions, but it can't tell an answerable question from an unanswerable one.
 - **What's the MLOps twin?** Data checks and drift monitors stay, and the labels that arrive 90 days later become a sample you label yourself. The gate and the retrieval check from part 5 decide whether the fix is safe to ship, as the promotion gate does for a retrained model.
 
-Next in the series: part 8, the whole project end to end, from the churn pipeline to the docs assistant, and what I'd do first on a real team.
+Next in the series: [part 8, the whole project end to end](../2026-12-17-mlops-to-llmops-end-to-end/), from the churn pipeline to the docs assistant, and what I'd do first on a real team.

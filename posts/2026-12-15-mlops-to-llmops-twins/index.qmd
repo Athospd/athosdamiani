@@ -82,6 +82,6 @@ The posts, in order:
 5. [Evals: the validation metric you have to design, and the gate that blocks a bad prompt](../2026-12-17-mlops-to-llmops-evals/)
 6. [API or GPU? Latency and cost, measured](../2026-12-17-mlops-to-llmops-api-or-gpu/)
 7. [Monitoring an LLM feature without labels, and guardrails](../2026-12-17-mlops-to-llmops-monitoring/)
-8. The whole project, end to end
+8. [The whole project, end to end](../2026-12-17-mlops-to-llmops-end-to-end/)
 
 If you already run models in production, you know more of LLMOps than you think. The plan is to find out exactly how much, one post at a time.

@@ -578,7 +578,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><strong>How do you get reliable JSON out of an LLM?</strong> Constrain decoding to a schema (<code>format</code> in Ollama, structured outputs in hosted APIs), validate it with the same Pydantic model, and design the fields so a program can check them. Validity is guaranteed. Correctness has to be checked, and here 20 of 100 valid answers were wrong in a checkable way.</li>
 <li><strong>How do you estimate the monthly cost of a feature?</strong> Measure tokens in and out per call on real inputs, multiply by calls per month and the price, and remember that latency and cost both follow the output length.</li>
 </ul>
-<p>Next in the series: retrieval. The explanation above only knows the numbers it is given. Part 4 adds documents through a vector database, with checks on what gets ingested and what gets retrieved.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-retrieval/">part 4, retrieval</a>. The explanation above only knows the numbers it is given. Part 4 adds documents through a vector database, with checks on what gets ingested and what gets retrieved.</p>
 
 
 </section>

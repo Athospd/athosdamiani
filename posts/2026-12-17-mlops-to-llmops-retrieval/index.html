@@ -591,7 +591,7 @@ embedded 2 (unchanged 67, deleted 1) in 0.2 s</code></pre>
 <li><strong>Unanswerable questions:</strong> 5 of 5 answered “the docs don’t cover this”, including “Which vector database does part 4 use?”, a fair trap, since this post wasn’t in the corpus.</li>
 <li><strong>Answerable questions:</strong> 3 of 26 refused.</li>
 </ul>
-<p>Then I read all 26 answers to the answerable questions. My verdict for each one is in <code>_rag_log/hand_review.json</code> next to this post:</p>
+<p>Then I read all 26 answers to the answerable questions. My verdict for each one is in <a href="https://github.com/Athospd/athosdamiani/blob/main/posts/2026-12-17-mlops-to-llmops-retrieval/_rag_log/hand_review.json"><code>hand_review.json</code></a>, in the site’s repo:</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -644,7 +644,7 @@ embedded 2 (unchanged 67, deleted 1) in 0.2 s</code></pre>
 <li><strong>What does an ingest pipeline for documents need?</strong> The same things a data pipeline needs: idempotent loads (a second run embedded 0 chunks), deletes for what disappeared, a version on every row (the embedding model), and checks that fail loudly, including against silent truncation.</li>
 <li><strong>How do you stop the model making things up?</strong> Give it a way out (<code>not_in_docs</code>), and check the cited sources against what was retrieved. That doesn’t make every answer right, but here no retrieval miss turned into an invented answer.</li>
 </ul>
-<p>Next in the series: evals. Part 5 turns these 31 questions into a gate that blocks a bad prompt, chunker or model, like the AUC gate blocks a bad churn model.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-evals/">evals</a>. Part 5 turns these 31 questions into a gate that blocks a bad prompt, chunker or model, like the AUC gate blocks a bad churn model.</p>
 
 
 </section>

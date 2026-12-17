@@ -10,7 +10,192 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Thu, 17 Dec 2026 20:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 17 Dec 2026 22:00:00 GMT</lastBuildDate>
+<item>
+  <title>From MLOps to LLMOps, part 5: evals, and the gate that blocks a bad prompt</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-evals/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-evals/thumbnail.png" class="img-fluid"></p>
+<p>The churn pipeline in <a href="../2026-12-15-mlops-on-databricks/">the Databricks post</a> has a promotion gate. A new model is scored on the same rows as the champion, and it replaces the champion only if its AUC is within 0.005. <a href="../2026-12-15-mlops-to-llmops-twins/">Part 0</a> said the LLM version has the same shape, with one difference: there is no AUC to borrow. You have to design the metric yourself.</p>
+<p>This part designs it for the docs assistant from <a href="../2026-12-17-mlops-to-llmops-retrieval/">part 4</a>, then puts a gate on it and tries to get bad changes past it. The code is <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/eval.py"><code>llm/eval.py</code></a> in churn-copilot. As before, everything runs locally on <code>qwen3.5:4b</code>, and every number comes from the logs in <code>llm/logs/</code>.</p>
+<section id="the-twins" class="level2">
+<h2 class="anchored" data-anchor-id="the-twins">The twins</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Promotion gate (MLOps)</th>
+<th>Eval gate (LLMOps)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A held-out validation set</td>
+<td>A held-out question set, used only by the gate</td>
+</tr>
+<tr class="even">
+<td>AUC</td>
+<td>Pass or fail per question, from a grader I had to write</td>
+</tr>
+<tr class="odd">
+<td>Checking that AUC measures what you want</td>
+<td>Checking the grader against my own labels</td>
+</tr>
+<tr class="even">
+<td>Label noise in the training data</td>
+<td>Label bugs in the eval set, fixed in versions</td>
+</tr>
+<tr class="odd">
+<td><code>MAX_AUC_DROP = 0.005</code></td>
+<td><code>MAX_NEW_FAILURES = 1</code></td>
+</tr>
+<tr class="even">
+<td>Champion and challenger scored on the same rows</td>
+<td>Champion and challenger answer the same questions</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="three-question-sets-with-versions" class="level2">
+<h2 class="anchored" data-anchor-id="three-question-sets-with-versions">Three question sets, with versions</h2>
+<p>Part 4’s 31 questions have already been looked at, a lot. I read every answer and fixed one label after the first run. Using them for the gate would be like using the training set for validation, so they become the <strong>dev set</strong>, for trying things. The gate gets its own set.</p>
+<ul>
+<li><strong><code>dev-v1</code></strong>: part 4’s 31 questions, unchanged.</li>
+<li><strong><code>dev-v2</code></strong>: the same questions, with the <code>num_predict</code> label fixed. Part 4 found that a code block answered it, but the label didn’t count that block.</li>
+<li><strong><code>gate-v1</code></strong>: 25 new questions, 20 answerable and 5 not (“Which Slack channel gets the drift alerts?”). I wrote them before running anything for this part, and grepped the docs to confirm the 5 really aren’t answered.</li>
+</ul>
+<p>Each file is hashed (with its line endings normalised: my first version hashed the raw bytes, and the CI checkout, with LF endings, disagreed with my Windows copy), and every run records the hash with the rest of its config (the prompt’s hash, <code>k</code>, the embedding model, the LLM). Two runs are only compared when their hashes match.</p>
+<p>Versioning matters because labels move the metric too. The same retrieval system, unchanged, scores differently on the two dev versions:</p>
+<pre class="text"><code>dev-v1@e49feeb9fa5a: hit@1 15/26  hit@3 22/26  MRR 0.69
+dev-v2@221bcba64751: hit@1 16/26  hit@3 23/26  MRR 0.73</code></pre>
+<p>Nothing about the system changed: only one label did. A metric reported without its eval-set version is like an AUC reported without saying which rows it was computed on.</p>
+</section>
+<section id="grade-the-grader-first" class="level2">
+<h2 class="anchored" data-anchor-id="grade-the-grader-first">Grade the grader first</h2>
+<p>To gate anything, each answer needs a pass or a fail. I tried two graders.</p>
+<p><strong>Key facts, in code.</strong> Each answerable question lists the facts a right answer must contain, each with a few accepted spellings: <code>0.005</code> for the promotion rule, <code>47,343</code> or <code>47343</code> for the training rows. An answer passes when it contains every fact, cites only chunks it was given, and doesn’t refuse. An unanswerable question passes only when the answer refuses. This grader is free, instant and deterministic.</p>
+<p><strong>An LLM judge.</strong> The same <code>qwen3.5:4b</code>, given the question, the labelled chunks as reference, and the answer, returns <code>correct</code>, <code>partly right</code>, <code>wrong</code> or <code>refused</code>. Only <code>correct</code> passes. Using the model that wrote the answers as its judge is a real limit, and I’m stating it up front.</p>
+<p>Neither grader gets to gate anything until it agrees with a person. I already had 26 human labels: <a href="https://github.com/Athospd/athosdamiani/blob/main/posts/2026-12-17-mlops-to-llmops-retrieval/_rag_log/hand_review.json">my verdicts from part 4</a>. I scored the champion’s answers to the dev set with both graders:</p>
+<pre class="text"><code>code  agrees with my labels on 25/26  (passed what I failed 1, failed what I passed 0)
+judge agrees with my labels on 22/26  (passed what I failed 2, failed what I passed 2)</code></pre>
+<p>The code grader’s one miss is an answer that contradicts itself. Its first sentence says Terraform resets the pod count, and its second gives the right fix, <code>ignore_changes</code>. The fact is there, so it passes. A substring check can’t see a contradiction.</p>
+<p>The judge’s four misses are worse, because each one sounds reasonable:</p>
+<ul>
+<li><strong>It passed an answer for something the answer didn’t say.</strong> For <code>--kubelet-insecure-tls</code>, its reason credits the answer with explaining that kind’s nodes use self-signed certificates. The answer says nothing about certificates.</li>
+<li><strong>It failed a right answer against its own reference.</strong> “Silver is rebuilt on every run” is in the reference chunk, and the judge called it an error.</li>
+<li><strong>It inherited my label bug.</strong> For <code>num_predict</code>, it was given the v1 reference, which doesn’t mention <code>num_predict</code>, so it called a correct answer wrong.</li>
+<li><strong>It passed the self-contradicting Terraform answer,</strong> like the code grader.</li>
+</ul>
+<p>One caveat in the code grader’s favour: I wrote the dev facts after reading part 4’s answers, which flatters it. So I also read all 20 of the champion’s answers on the gate set, whose facts were written blind. The code grader agreed with me on 19. It passed “how do I tear down dev?” with <code>terraform destroy -auto-approve</code>, which leaves out the <code>infra/envs/dev</code> folder the command has to run from. Both of its misses are the same kind of mistake: it passes half-right answers that contain the key string.</p>
+<p>So the code grader gates, and the judge doesn’t. With a stronger judge model that might change, but it would have to earn its place against the same labels.</p>
+</section>
+<section id="the-rule-and-how-to-set-it" class="level2">
+<h2 class="anchored" data-anchor-id="the-rule-and-how-to-set-it">The rule, and how to set it</h2>
+<p>The gate compares each question across the two versions, rather than the totals. A total hides trades: one question fixed and another broken looks like no change. The function keeps the churn gate’s shape:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">MAX_NEW_FAILURES <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span></span>
+<span id="cb3-2"></span>
+<span id="cb3-3"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> decide(chall_pass, champ_pass, max_new_failures<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>MAX_NEW_FAILURES):</span>
+<span id="cb3-4">    <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">"""True if the challenger may replace the champion: it may break at most max_new_failures questions the champion passed."""</span></span>
+<span id="cb3-5">    new_failures <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">sum</span>(h <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">and</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">not</span> c <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">for</span> c, h <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">in</span> <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">zip</span>(chall_pass, champ_pass))</span>
+<span id="cb3-6">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> new_failures <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&lt;=</span> max_new_failures</span></code></pre></div></div>
+<p>The threshold should come from noise, so first I measured the noise. I ran the champion twice on the gate set. At temperature 0 it gave <strong>25 identical answers out of 25</strong>, so nothing flipped. With no measured noise, any change in a verdict comes from the change being tested. Allowing 1 new failure is a policy, not statistics: a change may cost one borderline question, but not two. I fixed it at 1 before running any challenger.</p>
+</section>
+<section id="three-challengers" class="level2">
+<h2 class="anchored" data-anchor-id="three-challengers">Three challengers</h2>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-evals/gate.png" class="img-fluid figure-img"></p>
+<figcaption>Questions each challenger broke, against the threshold, from llm/logs/eval-gate.txt.</figcaption>
+</figure>
+</div>
+<pre class="text"><code>champion 24/25   challenger         pass   new failures   new passes
+                 champion again     24/25  0              0   PASS
+                 prompt reworded    24/25  0              0   PASS
+                 no way out         21/25  4              1   BLOCKED
+                 k=1                20/25  4              0   BLOCKED</code></pre>
+<p><strong>The same rules in different words passed.</strong> Only 9 of the 25 answers had the same text as the champion’s, but every verdict was the same. A test that compared answer strings would have failed this harmless change. Grading on facts let it through.</p>
+<p><strong>The prompt without a way out was blocked.</strong> I replaced “if the excerpts don’t contain the answer, say so” with “always give the user a helpful answer”. It fixed one question: the champion had refused “how many resources did the first apply create?” although the chunk was right there. It broke four:</p>
+<ul>
+<li>Three of the four answers still said, in words, that the excerpts don’t cover it, but set <code>not_in_docs</code> to false and cited chunks anyway. A UI that trusts the flag would show them as answers with sources.</li>
+<li>The fourth invented something. Asked how many users the copilot has, it said the project serves customers from “approximately 400,506 transactions across multiple stores”. That number isn’t in the docs.</li>
+</ul>
+<p>A helpful-sounding instruction is exactly the kind of change that looks harmless in a diff.</p>
+<p><strong>One chunk instead of four was blocked.</strong> It cut the prompt from a median of 1,655 tokens to 610. Three of the four questions it broke lost their chunk at retrieval and were refused. The fourth had its chunk and was still refused. The median call got only 0.16 s faster on this laptop (3.87 to 3.71 s), because the output length, not the input, sets the time, as part 3 found. Here the cost saving and the quality loss can be read side by side, which is exactly what the gate is for.</p>
+</section>
+<section id="in-ci-the-half-that-runs-anywhere" class="level2">
+<h2 class="anchored" data-anchor-id="in-ci-the-half-that-runs-anywhere">In CI: the half that runs anywhere</h2>
+<p>The answer gate needs the GPU, so it runs locally: <code>eval.py run</code> for both versions, then <code>eval.py gate champion challenger</code>, which exits with 1 when the challenger is blocked. Retrieval needs only the embedding model, which is small enough for a CPU. So retrieval also has a gate in GitHub Actions (<a href="https://github.com/Athospd/churn-copilot/blob/main/.github/workflows/eval.yml"><code>eval.yml</code></a>). On every pull request that touches the LLM code or the docs, it:</p>
+<ul>
+<li>starts Postgres with pgvector as a service and installs Ollama with <code>nomic-embed-text</code>;</li>
+<li>runs the same ingest as part 4;</li>
+<li>checks each gate question for its chunk in the top 3, and compares the result with a committed baseline (17 of 20) through the same <code>decide()</code>.</li>
+</ul>
+<p>The first green run embedded the 69 chunks on the runner’s CPU in 48 s and got the same 17 of 20 as my GPU. A change to the chunker or to the docs that loses retrieval fails the pull request before anyone looks at an answer. Changing the eval set changes its hash, and the gate refuses to compare until the baseline is rebuilt on purpose.</p>
+</section>
+<section id="what-i-can-answer-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-can-answer-now">What I can answer now</h2>
+<ul>
+<li><strong>How do you evaluate an LLM feature without a standard metric?</strong> Write questions with checkable answers, hold some out for the gate, and grade each answer pass or fail. Then check the grader against human labels before trusting it. Here a few lines of substring checks agreed with me 25 of 26 times, and a judge made of the same model only 22.</li>
+<li><strong>Is an LLM judge good enough?</strong> Not this one, on this task. It gave reasons for things that weren’t in the answer. Measure it against your own labels and don’t assume.</li>
+<li><strong>How do you stop a bad prompt reaching production?</strong> The same way as a bad model: the challenger answers the same held-out questions as the champion, and the gate blocks it if it breaks more than a set number the champion passed. Measure the run-to-run noise first, because the threshold depends on it. Here the noise was zero at temperature 0.</li>
+<li><strong>What should an eval record?</strong> The eval set’s version, along with the prompt, model and retrieval settings. In this post, a single label fix moved the metric without any change to the system.</li>
+</ul>
+<p>Next in the series: part 6, API or GPU, with latency and cost measured. The gate set from this post is how I’ll check that a cheaper option doesn’t also answer worse.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>llm</category>
+  <category>ai</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-evals/</guid>
+  <pubDate>Thu, 17 Dec 2026 22:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-evals/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>From MLOps to LLMOps, part 4: retrieval, with checks</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -238,7 +423,7 @@ font-style: inherit;"># chunk ids</span></span></code></pre></div></div>
 <li><strong>Unanswerable questions:</strong> 5 of 5 answered “the docs don’t cover this”, including “Which vector database does part 4 use?”, a fair trap, since this post wasn’t in the corpus.</li>
 <li><strong>Answerable questions:</strong> 3 of 26 refused.</li>
 </ul>
-<p>Then I read all 26 answers to the answerable questions. My verdict for each one is in <code>_rag_log/hand_review.json</code> next to this post:</p>
+<p>Then I read all 26 answers to the answerable questions. My verdict for each one is in <a href="https://github.com/Athospd/athosdamiani/blob/main/posts/2026-12-17-mlops-to-llmops-retrieval/_rag_log/hand_review.json"><code>hand_review.json</code></a>, in the site’s repo:</p>
 <table class="caption-top table">
 <thead>
 <tr class="header">
@@ -291,7 +476,7 @@ font-style: inherit;"># chunk ids</span></span></code></pre></div></div>
 <li><strong>What does an ingest pipeline for documents need?</strong> The same things a data pipeline needs: idempotent loads (a second run embedded 0 chunks), deletes for what disappeared, a version on every row (the embedding model), and checks that fail loudly, including against silent truncation.</li>
 <li><strong>How do you stop the model making things up?</strong> Give it a way out (<code>not_in_docs</code>), and check the cited sources against what was retrieved. That doesn’t make every answer right, but here no retrieval miss turned into an invented answer.</li>
 </ul>
-<p>Next in the series: evals. Part 5 turns these 31 questions into a gate that blocks a bad prompt, chunker or model, like the AUC gate blocks a bad churn model.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-evals/">evals</a>. Part 5 turns these 31 questions into a gate that blocks a bad prompt, chunker or model, like the AUC gate blocks a bad churn model.</p>
 
 
 </section>
@@ -3067,7 +3252,7 @@ font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <li><a href="../2026-12-15-mlops-to-llmops-terraform/">Terraform, the bundle for everything else</a></li>
 <li><a href="../2026-12-17-mlops-to-llmops-llm-basics/">One LLM call, measured: tokens, latency, cost, structured output</a></li>
 <li><a href="../2026-12-17-mlops-to-llmops-retrieval/">Retrieval, with checks: from ingestion to a real answer</a></li>
-<li>Evals: the validation metric you have to design, and the gate that blocks a bad prompt</li>
+<li><a href="../2026-12-17-mlops-to-llmops-evals/">Evals: the validation metric you have to design, and the gate that blocks a bad prompt</a></li>
 <li>API or GPU? Latency and cost, measured</li>
 <li>Monitoring an LLM feature without labels, and guardrails</li>
 <li>The whole project, end to end</li>
@@ -13892,878 +14077,6 @@ font-style: inherit;">kill</span>()</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/</guid>
   <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/thumbnail.png" medium="image" type="image/png" height="72" width="144"/>
-</item>
-<item>
-  <title>Dropping highly correlated features can throw away the signal</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>I’ve filtered out one feature of every pair with <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Bcor%7D(X_i,%20X_k)%20%3E%200.97"> for most of my career. The reasoning: if two features are almost the same, keeping both adds nothing.</p>
-<p>A while ago I <a href="https://www.linkedin.com/posts/athosdamiani_feat-selection-by-correlation-when-lgbmn-activity-7256640466937425920-Ivvd">posted on LinkedIn</a> a simulation where that rule fails. When the signal lives in a ratio or a difference of two features, <img src="https://latex.codecogs.com/png.latex?X_1/X_2"> or <img src="https://latex.codecogs.com/png.latex?X_1%20-%20X_2">, both features matter, even with <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Bcor%7D(X_1,%20X_2)%20=%200.99">. This post walks through the <a href="https://gist.github.com/Athospd/5d60c99c4ce1a5461e7f59c26669c7d0">simulation code</a>.</p>
-<div class="callout callout-style-default callout-tip callout-titled">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Spoiler
-</div>
-</div>
-<div class="callout-body-container callout-body">
-<p>Avoid using linear correlation for feature selection. Use the random feature strategy instead: compare each feature’s importance to the importance of features that are pure noise. More details down below.</p>
-</div>
-</div>
-<section id="the-data" class="level2">
-<h2 class="anchored" data-anchor-id="the-data">The data</h2>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidymodels)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tidyverse)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(bonsai)</span>
-<span id="cb1-4"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(lightgbm)</span>
-<span id="cb1-5"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(patchwork)</span>
-<span id="cb1-6"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(corrr)</span>
-<span id="cb1-7"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_set</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">theme_minimal</span>())</span>
-<span id="cb1-8">f <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> glue<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span>glue</span>
-<span id="cb1-9"></span>
-<span id="cb1-10">add_dummy_feats <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(df, n_new_feats) {</span>
-<span id="cb1-11">  n <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nrow</span>(df)</span>
-<span id="cb1-12">  dummy_feats <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">replicate</span>(n_new_feats, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">runif</span>(n)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-13">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as_tibble</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb1-14">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_names</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">f</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"random{1:n_new_feats}"</span>))</span>
-<span id="cb1-15">  df <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bind_cols</span>(dummy_feats)</span>
-<span id="cb1-16">}</span></code></pre></div></div>
-</div>
-<p>Think of <code>X_12m</code> as some quantity measured over the last 12 months, and <code>X_06m</code> as the same quantity over the last 6 months. <code>X_06m</code> is <code>X_12m</code> minus a small random amount, so the two are almost identical. The target depends only on their ratio, <code>X_06_12 = X_06m/X_12m</code>. Three pure-noise features complete the data.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">123</span>)</span>
-<span id="cb2-2">n <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100000</span></span>
-<span id="cb2-3">data <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tibble</span>(</span>
-<span id="cb2-4">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">X_12m =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">runif</span>(n),</span>
-<span id="cb2-5">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">X_06m =</span> X_12m <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">pmin</span>(X_12m, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rgamma</span>(n, <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">55</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> (X_12m <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">26</span>)),</span>
-<span id="cb2-6">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">X_06_12 =</span> X_06m<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span>X_12m,</span>
-<span id="cb2-7">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">target =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rbinom</span>(n, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">prob =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">exp</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span> (<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">60</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">60</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">*</span>X_06_12)))),</span>
-<span id="cb2-8">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(</span>
-<span id="cb2-9">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">target =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as.factor</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">if_else</span>(target <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">==</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"a_1"</span>, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"b_0"</span>))</span>
-<span id="cb2-10">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">add_dummy_feats</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>)</span>
-<span id="cb2-12"></span>
-<span id="cb2-13">data <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-14">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">count</span>(target) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb2-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mutate</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">p =</span> scales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">percent</span>(n<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">/</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sum</span>(n)))</span>
-<span id="cb2-16"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## # A tibble: 2 × 3</span></span>
-<span id="cb2-17"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   target     n p    </span></span>
-<span id="cb2-18"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   &lt;fct&gt;  &lt;int&gt; &lt;chr&gt;</span></span>
-<span id="cb2-19"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 1 a_1    32522 33%  </span></span>
-<span id="cb2-20"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 2 b_0    67478 67%</span></span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">cor_feats <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> data <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample_frac</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-3">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">select</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">starts_with</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"X"</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-4">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">correlate</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-5">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">stretch</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> x, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> y)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_tile</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">fill =</span> r), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">show.legend =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_text</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">label =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(r,<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">scale_fill_gradient2</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">low =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"royalblue"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">high =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"darkred"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mid =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"white"</span>,</span>
-<span id="cb3-10">                       <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">midpoint =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">limit =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">coord_fixed</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Pearson Correlation"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>)</span>
-<span id="cb3-13"></span>
-<span id="cb3-14">X_06m_X_12m <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> data <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-15">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">sample_frac</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb3-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> X_12m, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> X_06m)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb3-17">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_point</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">alpha =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>)</span>
-<span id="cb3-18"></span>
-<span id="cb3-19">cor_feats <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> X_06m_X_12m</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/index_files/figure-html/unnamed-chunk-3-1.png" class="img-fluid figure-img" width="672"></p>
-</figure>
-</div>
-</div>
-</div>
-<p><code>X_06m</code> and <code>X_12m</code> are the textbook case for the correlation filter. The ratio <code>X_06_12</code>, the feature that actually drives the target, has a weak correlation with either of them.</p>
-</section>
-<section id="two-models" class="level2">
-<h2 class="anchored" data-anchor-id="two-models">Two models</h2>
-<p>In the simulation the ratio isn’t available to the model: in real life you’d have to know to build it. Both recipes drop <code>X_06_12</code>. The second one also drops <code>X_12m</code>, as the correlation filter would.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set.seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">123</span>)</span>
-<span id="cb4-2">data_split <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">initial_split</span>(data, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">strata =</span> target)</span>
-<span id="cb4-3">train_data <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">training</span>(data_split)</span>
-<span id="cb4-4">test_data <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">testing</span>(data_split)</span>
-<span id="cb4-5"></span>
-<span id="cb4-6">lgbm_model <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">boost_tree</span>(</span>
-<span id="cb4-7">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"classification"</span>,</span>
-<span id="cb4-8">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">trees =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>,</span>
-<span id="cb4-9">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">tree_depth =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">5</span>,</span>
-<span id="cb4-10">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">learn_rate =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.01</span></span>
-<span id="cb4-11">) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">set_engine</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"lightgbm"</span>)</span>
-<span id="cb4-13"></span>
-<span id="cb4-14"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># keeps both X_12m and X_06m</span></span>
-<span id="cb4-15">recipe1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">recipe</span>(target <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> ., <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> train_data) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-16">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_rm</span>(X_06_12) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-17">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_normalize</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">all_predictors</span>())</span>
-<span id="cb4-18"></span>
-<span id="cb4-19"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># drops X_12m, as the correlation filter would</span></span>
-<span id="cb4-20">recipe2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">recipe</span>(target <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> ., <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> train_data) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_rm</span>(X_12m) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-22">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_rm</span>(X_06_12) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb4-23">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step_normalize</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">all_predictors</span>())</span>
-<span id="cb4-24"></span>
-<span id="cb4-25">fitted_model1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">workflow</span>(recipe1, lgbm_model) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> train_data)</span>
-<span id="cb4-26">fitted_model2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">workflow</span>(recipe2, lgbm_model) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">data =</span> train_data)</span></code></pre></div></div>
-</div>
-</section>
-<section id="results" class="level2">
-<h2 class="anchored" data-anchor-id="results">Results</h2>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1">results1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bind_cols</span>(test_data, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(fitted_model1, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">new_data =</span> test_data, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"prob"</span>))</span>
-<span id="cb5-2">results2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bind_cols</span>(test_data, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">predict</span>(fitted_model2, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">new_data =</span> test_data, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">type =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"prob"</span>))</span>
-<span id="cb5-3"></span>
-<span id="cb5-4">roc_auc1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">roc_auc</span>(results1, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">truth =</span> target, .pred_a_1)</span>
-<span id="cb5-5">roc_auc2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">roc_auc</span>(results2, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">truth =</span> target, .pred_a_1)</span>
-<span id="cb5-6"></span>
-<span id="cb5-7"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">bind_rows</span>(</span>
-<span id="cb5-8">  <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"both features"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> roc_auc1,</span>
-<span id="cb5-9">  <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"X_12m dropped"</span> <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">=</span> roc_auc2,</span>
-<span id="cb5-10">  <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">.id =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"model"</span></span>
-<span id="cb5-11">)</span>
-<span id="cb5-12"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## # A tibble: 2 × 4</span></span>
-<span id="cb5-13"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   model         .metric .estimator .estimate</span></span>
-<span id="cb5-14"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">##   &lt;chr&gt;         &lt;chr&gt;   &lt;chr&gt;          &lt;dbl&gt;</span></span>
-<span id="cb5-15"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 1 both features roc_auc binary         0.650</span></span>
-<span id="cb5-16"><span class="do" style="color: #5E5E5E;
-background-color: null;
-font-style: italic;">## 2 X_12m dropped roc_auc binary         0.543</span></span></code></pre></div></div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1">roc_plot <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(results, auc, title) {</span>
-<span id="cb6-2">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">roc_curve</span>(results, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">truth =</span> target, .pred_a_1) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-3">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span> <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">-</span> specificity, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> sensitivity)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-4">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_path</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">linewidth =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-5">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_abline</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lty =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">3</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">linewidth =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-6">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> title, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"1 - Specificity"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Sensitivity"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-7">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">annotate</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"text"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.6</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.2</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">label =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"AUC ="</span>, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">round</span>(auc<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>.estimate, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)),</span>
-<span id="cb6-8">             <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">size =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">8</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">color =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"royalblue"</span>)</span>
-<span id="cb6-9">}</span>
-<span id="cb6-10"></span>
-<span id="cb6-11">feat_imp_plot <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(fitted_model) {</span>
-<span id="cb6-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lgb.importance</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">extract_fit_engine</span>(fitted_model)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-13">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">as_tibble</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">%&gt;%</span></span>
-<span id="cb6-14">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ggplot</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">aes</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">reorder</span>(Feature, Gain), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> Gain)) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-15">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">geom_col</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-16">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">coord_flip</span>() <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-17">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">title =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Feature importance"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">x =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Gain"</span>)</span>
-<span id="cb6-18">}</span>
-<span id="cb6-19"></span>
-<span id="cb6-20">final_plot <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">roc_plot</span>(results1, roc_auc1, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"ROC curve: both features"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">feat_imp_plot</span>(fitted_model1) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">roc_plot</span>(results2, roc_auc2, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"ROC curve: X_12m dropped"</span>) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">feat_imp_plot</span>(fitted_model2) <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">+</span></span>
-<span id="cb6-22">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">plot_layout</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">ncol =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)</span>
-<span id="cb6-23">final_plot</span></code></pre></div></div>
-<div class="cell-output-display">
-<div>
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/index_files/figure-html/unnamed-chunk-6-1.png" class="img-fluid figure-img" width="960"></p>
-</figure>
-</div>
-</div>
-</div>
-<p>With both features, the trees can split on <code>X_12m</code> and <code>X_06m</code> together and approximate their ratio, and the two features rank at the top of the importance. Without <code>X_12m</code>, the model sees <code>X_06m</code> alone, and the information in the ratio is gone. The AUROC drops from 0.65 to 0.54.</p>
-</section>
-<section id="what-to-check-instead" class="level2">
-<h2 class="anchored" data-anchor-id="what-to-check-instead">What to check instead</h2>
-<p>The correlation between two features tells you whether they carry the same values, not whether they carry the same information about the target. The rule works when the second feature is a noisy copy of the first. It fails when the signal is in how they differ.</p>
-<p>Checking <img src="https://latex.codecogs.com/png.latex?%5Ctext%7Bcor%7D(X_1,%20f(X_1,%20X_2))"> for ratios, differences and the like helps, but only for the combinations you think of. A better question to ask is whether the model uses the feature at all, and how that compares to a feature that is pure noise.</p>
-<p>That is the random probe idea. Add one or more random features, the probes, to the data, fit a model, and rank every feature by its importance. A probe can’t carry any information about the target, so its importance is the level a useless feature reaches by chance. Features that rank below the probes are candidates to drop. The method goes back to Stoppiglia, Dreyfus, Dubois and Oussar, <a href="https://www.jmlr.org/papers/v3/stoppiglia03a.html">Ranking a Random Feature for Variable and Feature Selection</a> (JMLR, 2003), which also gives a statistical stopping rule for where to cut the ranking.</p>
-<div class="quarto-figure quarto-figure-center">
-<figure class="figure">
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/random-probes.png" class="img-fluid figure-img"></p>
-<figcaption>The random probe strategy: add noise features, fit a tree model, rank features by importance, and drop those below the best probe.</figcaption>
-</figure>
-</div>
-<p>A random forest is a good model for the ranking: it captures interactions such as the ratio here without you having to build them, and its feature importance comes for free. Ready-made tools:</p>
-<ul>
-<li>R: <a href="https://www.jstatsoft.org/v36/i11">{Boruta}</a> (Kursa and Rudnicki, <em>Journal of Statistical Software</em>, 2010) wraps a random forest. Its probes, the “shadow” features, are shuffled copies of each real feature. A feature is kept when its importance beats the best shadow more often than chance would allow, over many runs. Boruta looks for <em>all</em> relevant features, so it keeps redundant ones too: the opposite of the correlation filter.</li>
-<li>Python: <a href="https://feature-engine.trainindata.com/en/latest/api_doc/selection/ProbeFeatureSelection.html"><code>ProbeFeatureSelection</code></a> from feature-engine adds random probe features, fits a scikit-learn model with cross-validation, and drops the features whose importance is below the probes’ (their mean, their maximum, or the mean plus 3 standard deviations).</li>
-</ul>
-<p>The simulation already has probes: <code>random1</code>, <code>random2</code> and <code>random3</code>. In the feature importance plot of the model with both features, <code>X_12m</code> and <code>X_06m</code> are far above all three, so the probe rule keeps both, which is what this data needs. The correlation filter would have dropped one of them.</p>
-<p>The gist also has commented-out versions with the product, the difference and the sum in place of the ratio, if you want to try them.</p>
-<p>Was this obvious to you? New? Or misleading in practice? I’d like to know.</p>
-
-
-</section>
-
- ]]></description>
-  <category>machine learning</category>
-  <category>feature selection</category>
-  <category>lightgbm</category>
-  <category>tidymodels</category>
-  <category>r</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/</guid>
-  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-feature-selection-by-correlation/feature-selection.png" medium="image" type="image/png" height="101" width="144"/>
 </item>
 </channel>
 </rss>

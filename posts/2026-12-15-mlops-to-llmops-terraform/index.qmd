@@ -249,4 +249,4 @@ The repo runs `terraform fmt -check`, `terraform init -backend=false` and `terra
 - **What is drift in IaC?** The real infrastructure no longer matching the code, usually because of a manual change. `terraform plan` shows it; you either apply to revert it or move the change into the code.
 - **What should Terraform not own?** Fields that something else changes at run time, like a replica count under an autoscaler. Use `ignore_changes`, or Terraform and the controller will undo each other.
 
-Next in the series: what an engineer needs to know about LLMs, with tokens, cost and latency measured.
+Next in the series: [part 3, one LLM call, measured](../2026-12-17-mlops-to-llmops-llm-basics/): tokens, latency, cost and structured output.

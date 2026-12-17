@@ -77,7 +77,7 @@ The posts, in order:
 
 1. [Kubernetes, from a Databricks person's view](../2026-12-15-mlops-to-llmops-kubernetes/)
 2. [Terraform, the bundle for everything else](../2026-12-15-mlops-to-llmops-terraform/)
-3. What an engineer needs to know about LLMs: tokens, cost, latency, structured output
+3. [One LLM call, measured: tokens, latency, cost, structured output](../2026-12-17-mlops-to-llmops-llm-basics/)
 4. Retrieval with a vector database, from ingestion checks to a real answer
 5. Evals: the validation metric you have to design, and the gate that blocks a bad prompt
 6. API or GPU? Latency and cost, measured

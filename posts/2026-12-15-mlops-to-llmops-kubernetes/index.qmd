@@ -46,6 +46,8 @@ Kubernetes runs containers, so first the model needs to be one.
 }
 ```
 
+*Update: [part 8](../2026-12-17-mlops-to-llmops-end-to-end/) found that this training wasn't repeatable: the same files gave a validation AUC between 0.7979 and 0.8004 from run to run. `export.py` now runs DuckDB on one thread and gives 0.7974 every time, so its model, and the `p_churn` values below, differ slightly from the ones shown here.*
+
 The row counts match the Databricks run exactly. The validation AUC is 0.798, against 0.797 for LightGBM with default settings on Databricks: same data, same split, a different LightGBM build.
 
 `api/app.py` is a small FastAPI app with three routes. `/predict/{customer_id}` looks up the customer's features and returns the probability. The other two exist for Kubernetes:

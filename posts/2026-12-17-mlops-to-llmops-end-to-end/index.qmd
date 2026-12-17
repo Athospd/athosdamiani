@@ -48,7 +48,7 @@ Each step below ran from a fresh `git clone`, in a throwaway kind cluster and a 
 | `eval.py run` on the 25 gate questions | 54 s |
 | `eval.py gate` against a recorded run | 0.9 s |
 
-That's about 5 minutes from two empty folders to a served churn model and a gated docs assistant. Every step exited with code 0. Two of the results were still wrong.
+That's about 5 minutes from two empty folders to a served churn model and a gated docs assistant. The first try at the September cut ran out of memory on the laptop, in two steps, and passed on a plain retry. Every other step passed the first time. Two of the results were still wrong.
 
 ## What the rebuild found
 
@@ -58,7 +58,7 @@ That's about 5 minutes from two empty folders to a served churn model and a gate
 db.execute("SET threads = 1")  # parallel float sums change order run to run, and LightGBM's splits with them
 ```
 
-Three runs now produce the same model file, byte for byte, with an AUC of 0.7974. With 13 thousand validation rows, the 0.003 spread doesn't change any conclusion in part 1. It would have broken any check that compares one training run with another, which is what the promotion gate on Databricks does. On Databricks, Spark has the same property: a `sum` over a double column is not guaranteed to come out the same twice.
+Three runs now produce the same model file, byte for byte, with an AUC of 0.7974. With 13 thousand validation rows, the 0.003 spread doesn't change any conclusion in part 1. It also wouldn't trip the promotion gate on Databricks, which allows a drop of up to 0.005. But it breaks any check that expects the same model from the same data, and it means a rebuilt image is never quite the one that was tested. On Databricks, Spark has the same property: a `sum` over a double column is not guaranteed to come out the same twice.
 
 **The docs changed under the eval.** In part 7, I added the posts for parts 4 to 6 to the assistant's docs. Those posts quote the gate questions word for word. Every eval run recorded the eval set's version and the prompt's version, but not which docs retrieval searched, so nothing would have noticed. On the new docs, 6 of the 20 answerable gate questions now get a chunk from the new posts in their top 4. One answer changed. "How much CPU and memory does each API pod request?" used to be answered from the Kubernetes post. Now two chunks from part 6, which mention pods and cost, outrank the right one, and the model says the docs don't cover it. The old gate compared that run with the part 6 run and said PASS, because one new failure is within its tolerance.
 

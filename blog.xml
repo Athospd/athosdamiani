@@ -10,7 +10,156 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Thu, 17 Dec 2026 23:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 17 Dec 2026 23:30:00 GMT</lastBuildDate>
+<item>
+  <title>From MLOps to LLMOps, part 7: monitoring without labels, and guardrails</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-monitoring/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-monitoring/thumbnail.png" class="img-fluid"></p>
+<p>In <a href="../2026-12-15-mlops-on-databricks/">the Databricks post</a>, the churn model is monitored in two ways. The prediction and feature distributions are compared with training right away, and the true labels arrive 90 days after each snapshot, when it becomes clear who stopped buying. The docs assistant from <a href="../2026-12-17-mlops-to-llmops-retrieval/">part 4</a> has no second half. Nobody tells it whether an answer was right.</p>
+<p>This part asks what it can watch instead, and what it can check before an answer reaches the user. As in <a href="../2026-12-17-mlops-to-llmops-evals/">part 5</a>, every check is scored against labels I already have before it’s trusted. The code is <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/monitor.py"><code>llm/monitor.py</code></a> and <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/guard.py"><code>llm/guard.py</code></a> in churn-copilot, and the logs are in <a href="https://github.com/Athospd/churn-copilot/tree/main/llm/logs"><code>llm/logs/</code></a> (<code>monitor-*.txt</code>). It all ran on the laptop’s <code>qwen3.5:4b</code>, at no API cost.</p>
+<section id="the-twins" class="level2">
+<h2 class="anchored" data-anchor-id="the-twins">The twins</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Churn model (MLOps)</th>
+<th>Docs assistant (LLMOps)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Labels arrive 90 days later</td>
+<td>Labels never arrive</td>
+</tr>
+<tr class="even">
+<td>Prediction distribution drift</td>
+<td>Refusal rate</td>
+</tr>
+<tr class="odd">
+<td>Feature drift</td>
+<td>Distance from the question to the nearest chunk</td>
+</tr>
+<tr class="even">
+<td>Performance once labels arrive</td>
+<td>A small weekly sample I label by hand</td>
+</tr>
+<tr class="odd">
+<td>Data checks before scoring</td>
+<td>Guardrails before and after the model call</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="guardrails-scored-on-399-answers-i-already-graded" class="level2">
+<h2 class="anchored" data-anchor-id="guardrails-scored-on-399-answers-i-already-graded">Guardrails, scored on 399 answers I already graded</h2>
+<p>Parts 5 and 6 left 15 recorded runs, 399 answers in all, each graded pass or fail. That is a test set for guardrails, with a known answer for every case. <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/guard.py"><code>guard.py</code></a> has three checks that run after the model replies. If any of them fires, the answer becomes a refusal:</p>
+<ul>
+<li><strong>Says “not covered” but answers anyway.</strong> A regular expression for phrases like “the excerpts do not specify”, on an answer flagged as answered.</li>
+<li><strong>Bad citation.</strong> No sources, or a source that wasn’t retrieved.</li>
+<li><strong>A number not in the excerpts.</strong> Every number in the answer with 3 or more digits must appear in the retrieved text, with <code>47,343</code> and <code>47343</code> treated as the same. Shorter numbers match by chance too often, so they aren’t checked. The code says so in a <code>shortcut:</code> comment.</li>
+</ul>
+<p>Replayed over every recorded answer (<a href="https://github.com/Athospd/churn-copilot/blob/main/llm/logs/monitor-guardrails.txt"><code>monitor-guardrails.txt</code></a>):</p>
+<pre class="text"><code>replayed 399 recorded answers from 15 runs
+  failing answers flagged: 6/32   passing answers flagged (would become refusals): 1/367
+  says not covered         on failing   6  on passing   1
+  number not in excerpts   on failing   1  on passing   0
+  the 4 answers the no-way-out prompt broke in part 5: guardrails catch 4</code></pre>
+<p>Most of the 32 failing answers were already refusals, from a retrieval miss or a too-cautious model. A guardrail can only turn an answer into a refusal, so the number that matters is the 12 failing answers the model actually gave. The guardrails catch 6 of them:</p>
+<ul>
+<li>the 4 from part 5’s prompt without a way out, including the invented “approximately 400,506 transactions”;</li>
+<li>2 where Haiku and Sonnet said, correctly, that the excerpts don’t explain <code>--kubelet-insecure-tls</code>, while flagging the answer as answered.</li>
+</ul>
+<p>The other 6 are wrong answers that look like right ones, and nothing cheap in code catches those.</p>
+<p>The price is 1 of 367 good answers. Haiku answered the duplicate-file question correctly, then added “the docs do not say explicitly what happens if the same data arrives under a different file name”. That honest caveat matches the regular expression, so the answer would become a refusal. I’d accept that trade here, and the number is what lets me decide.</p>
+<p>The citation check never fired. With the schema and these prompts, the models didn’t cite chunks they weren’t given. It stays, because it costs nothing.</p>
+</section>
+<section id="the-check-before-the-model-distance-doesnt-do-what-i-hoped" class="level2">
+<h2 class="anchored" data-anchor-id="the-check-before-the-model-distance-doesnt-do-what-i-hoped">The check before the model: distance doesn’t do what I hoped</h2>
+<p>A check before the model call would save the call. The obvious candidate: if no chunk is close to the question, refuse. I measured the cosine distance from each question to its nearest chunk, on both eval sets (<a href="https://github.com/Athospd/churn-copilot/blob/main/llm/logs/monitor-distance.txt"><code>monitor-distance.txt</code></a>):</p>
+<pre class="text"><code>top-1 distance   answerable                 unanswerable
+dev-v1           n=26 median 0.317 max 0.430   n=5 median 0.368 min 0.301
+gate-v1          n=20 median 0.315 max 0.422   n=5 median 0.383 min 0.278</code></pre>
+<p>The unanswerable questions are slightly further away on average, but they overlap completely. The closest unanswerable question (0.278) is nearer to the docs than most answerable ones. “Which Slack channel gets the drift alerts?” is about the project; the docs just don’t say. Distance measures whether a question is on topic, not whether the docs answer it.</p>
+<p>So the threshold can only catch off-topic questions. I set it on dev at 0.430, the furthest any answerable question got, so no dev question would be refused. On the gate set it refused nothing either, which is what I wanted. It does its job on the off-topic questions below.</p>
+</section>
+<section id="two-weeks-of-traffic-one-of-them-simulated" class="level2">
+<h2 class="anchored" data-anchor-id="two-weeks-of-traffic-one-of-them-simulated">Two weeks of traffic, one of them simulated</h2>
+<p>To see the signals move, I need traffic. The assistant has no users, so I made two weeks of it, and the second is <strong>simulated</strong>: I wrote it before running anything.</p>
+<ul>
+<li><strong>Week 1:</strong> the 56 questions of the two eval sets, which the docs answer as well as they can.</li>
+<li><strong>Week 2:</strong> 33 questions:
+<ul>
+<li>20 about parts 4 to 6 of this series. They’re real questions, but the docs snapshot was taken before those parts were written. This is the drift: the product moved on and the docs didn’t.</li>
+<li>10 repeated from week 1.</li>
+<li>3 off topic: lasagna, the 2022 World Cup, and a poem about customer churn.</li>
+</ul></li>
+</ul>
+<p>For the 20 new questions I also wrote the facts a right answer must contain. That is the small hand-labelled sample a real team would check each week.</p>
+<p><code>monitor.py serve</code> answers the traffic the way the deployed assistant would, with the guardrails on, and logs only what production could see: the distances, refusals, flags, latency and tokens. No labels.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-monitoring/weeks.png" class="img-fluid figure-img"></p>
+<figcaption>The refusal rate per week, from llm/logs/monitor-weeks-after.txt.</figcaption>
+</figure>
+</div>
+<pre class="text"><code>signal                                      w1          w2   w2-docs-updated
+questions                                   56          33          33
+top-1 distance, median                   0.323       0.358       0.324
+refused (final answer)                     25%         70%         33%
+  refused before the model                   0           2           2
+  model refused                             14          20           8
+  guardrail turned into refusal              0           1           1</code></pre>
+<p><strong>The refusal rate is the alarm.</strong> It went from 25% to 70% while the median distance moved from 0.323 to 0.358. If the refusal rate is all you watch, you see that something changed. To know what, you read the questions behind the refusals. Here, 20 of the 23 refusals were the new questions about the evals and the API, which the docs don’t cover yet.</p>
+<p>Other things the log showed:</p>
+<ul>
+<li><strong>The distance check refused 2 of the 3 off-topic questions</strong> (lasagna at 0.451, the World Cup at 0.508) without spending a model call. The poem about customer churn sounds on topic (0.324 after the update), so it reached the model, which refused it.</li>
+<li><strong>The number guardrail caught a real one.</strong> Asked how much GPU energy the laptop uses per 1,000 answers, the model found part 3’s “0.22 Wh to explain one customer”, multiplied by 1,000, and answered “approximately 220 Wh”. 220 isn’t in the excerpts, so the answer became a refusal. It was the right call: the measured figure, in part 6, is 43 Wh.</li>
+<li><strong>Latency isn’t a signal on this laptop.</strong> The median went from 2.5 s to 3.6 s and then to 4.6 s, with shorter answers in week 2. As part 6 showed, this GPU’s speed moves for reasons outside the code.</li>
+</ul>
+</section>
+<section id="the-fix-and-what-the-labels-say" class="level2">
+<h2 class="anchored" data-anchor-id="the-fix-and-what-the-labels-say">The fix, and what the labels say</h2>
+<p>The fix for stale docs is the ingest from part 4. I added parts 4 to 6 to <code>docs/corpus/</code>, and <code>rag.py ingest</code> embedded only the 26 new chunks, in 1.1 s. Before trusting it, the retrieval gate from part 5 had to pass: adding chunks can push the right one out of the top 3 for an old question. It passed with 17 of 20, the same as before. It also runs in CI, because the change touches <code>docs/corpus/</code>.</p>
+<p>Then I sent the same week 2 traffic again. The refusal rate dropped to 33%. The labelled sample says how much of that is real:</p>
+<ul>
+<li><strong>Before the update:</strong> 0 of 20 right.</li>
+<li><strong>After, by the code grader:</strong> 9 of 20. By my reading, 11. Two right answers said “25 out of 26”, a spelling my facts didn’t list. It’s part 5’s lesson again: the labels need checking as much as the answers. My verdicts are in <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/traffic/week2-hand.json"><code>week2-hand.json</code></a>.</li>
+<li><strong>2 wrong answers.</strong> One gave the dev set’s 22/26 as the retrieval gate’s baseline (it’s 17/20 on the gate set). One gave half of a range.</li>
+<li><strong>7 still refused.</strong> For 4 of them, the chunk with the fact wasn’t among the top 4. For the other 3, it was, and the model refused anyway, the same over-caution part 6 saw. The first is a retrieval problem, the second a model problem, and the refusal rate alone can’t tell them apart.</li>
+</ul>
+<p>So the refusal rate told me something was wrong, and its drop told me the fix worked. Only the labelled sample could say it worked for about half the new questions. Without labels, you know that something changed, but not whether the answers are right.</p>
+</section>
+<section id="what-i-can-answer-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-can-answer-now">What I can answer now</h2>
+<ul>
+<li><strong>How do you monitor an LLM feature without labels?</strong> Log what you can see on every answer: whether it refused, how far the question was from the docs, which guardrails fired, latency and tokens. Watch the refusal rate first. In this simulated week it moved from 25% to 70% when the docs fell behind, while distance barely moved. Then label a small sample each week, because only the labels say whether the answers are right.</li>
+<li><strong>Which guardrails are worth having?</strong> The ones you’ve scored. Here, two checks in a few lines of Python caught 6 of the 12 wrong answers that reached the user, and every bad answer from the risky prompt in part 5, at the cost of 1 good answer in 367. A distance threshold before the model caught off-topic questions, but it can’t tell an answerable question from an unanswerable one.</li>
+<li><strong>What’s the MLOps twin?</strong> Data checks and drift monitors stay, and the labels that arrive 90 days later become a sample you label yourself. The gate and the retrieval check from part 5 decide whether the fix is safe to ship, as the promotion gate does for a retrained model.</li>
+</ul>
+<p>Next in the series: part 8, the whole project end to end, from the churn pipeline to the docs assistant, and what I’d do first on a real team.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>llm</category>
+  <category>ai</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-monitoring/</guid>
+  <pubDate>Thu, 17 Dec 2026 23:30:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-monitoring/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>From MLOps to LLMOps, part 6: API or GPU? Latency and cost, measured</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -226,7 +375,7 @@ dev   26/31              Sonnet 5.5   27/31  0             1   PASS</code></pre>
 <li><strong>Is the bigger model worth it?</strong> Not measurably, here. Before paying 20 times more, write questions the smaller model fails.</li>
 <li><strong>What’s different about evaluating an API model?</strong> You can’t fix its sampling, so the text changes between runs. Grade facts, not strings, and measure the run-to-run variation as in part 5.</li>
 </ul>
-<p>Next in the series: part 7, monitoring an LLM feature without labels, and guardrails. The churn model gets its labels a month later; the docs assistant never gets them.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-monitoring/">part 7, monitoring an LLM feature without labels, and guardrails</a>. The churn model gets its labels a month later; the docs assistant never gets them.</p>
 
 
 </section>
@@ -3482,7 +3631,7 @@ font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <li><a href="../2026-12-17-mlops-to-llmops-retrieval/">Retrieval, with checks: from ingestion to a real answer</a></li>
 <li><a href="../2026-12-17-mlops-to-llmops-evals/">Evals: the validation metric you have to design, and the gate that blocks a bad prompt</a></li>
 <li><a href="../2026-12-17-mlops-to-llmops-api-or-gpu/">API or GPU? Latency and cost, measured</a></li>
-<li>Monitoring an LLM feature without labels, and guardrails</li>
+<li><a href="../2026-12-17-mlops-to-llmops-monitoring/">Monitoring an LLM feature without labels, and guardrails</a></li>
 <li>The whole project, end to end</li>
 </ol>
 <p>If you already run models in production, you know more of LLMOps than you think. The plan is to find out exactly how much, one post at a time.</p>
@@ -13939,274 +14088,6 @@ font-style: inherit;">kill</span>()</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-22-targetsboard-v0-1-0/</guid>
   <pubDate>Sun, 22 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-22-targetsboard-v0-1-0/thumbnail.png" medium="image" type="image/png" height="76" width="144"/>
-</item>
-<item>
-  <title>targetfy: turn your R scripts into a {targets} pipeline</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/targetfy.png" class="img-fluid"></p>
-<p>I like <a href="https://books.ropensci.org/targets/">{targets}</a>. It made the top 4 of my <a href="../2026-11-20-top10-packages-2026/">2026 package list</a>. But most of my R code doesn’t start as a pipeline. It starts as a script, <code>analysis.R</code>, that I run top to bottom, and it grows. By the time I’d like caching, the work to rewrite it is enough to keep putting it off.</p>
-<p>So I wrote <a href="https://github.com/Athospd/targetfy"><strong>targetfy</strong></a>, a skill for <a href="https://claude.com/claude-code">Claude Code</a> that does the rewrite for me. You point it at your scripts and it writes the equivalent {targets} pipeline. This is the first post about it, so here’s what it does and how to try it.</p>
-<section id="why-targets" class="level2">
-<h2 class="anchored" data-anchor-id="why-targets">Why {targets}?</h2>
-<p>If you haven’t used it: {targets} turns your analysis into a graph of steps, the <em>targets</em>, and remembers each step’s result. When you change something, <code>tar_make()</code> reruns only the steps that depend on the change and skips the rest. A model that takes an hour doesn’t refit because you changed a plot’s title.</p>
-</section>
-<section id="a-small-example" class="level2">
-<h2 class="anchored" data-anchor-id="a-small-example">A small example</h2>
-<p>Here’s a typical script:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">rm</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">list =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">ls</span>())</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">setwd</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"C:/my/project"</span>)</span>
-<span id="cb1-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(stats)</span>
-<span id="cb1-4">df <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">read.csv</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"data/sales.csv"</span>)</span>
-<span id="cb1-5">df <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> df[df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>year <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2020</span>, ]</span>
-<span id="cb1-6">df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>rev <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">log</span>(df<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>rev)</span>
-<span id="cb1-7">model <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lm</span>(rev <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> region, df)</span>
-<span id="cb1-8"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">print</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summary</span>(model))</span>
-<span id="cb1-9">model_summary <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summary</span>(model)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>coefficients</span>
-<span id="cb1-10"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dir.create</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"out"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">showWarnings =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>)</span>
-<span id="cb1-11"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">write.csv</span>(model_summary, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"out/coefs.csv"</span>)</span></code></pre></div></div>
-<p>Ask Claude Code to “targetify <code>analysis.R</code>”, or type <code>/targetfy</code>, and you get a <code>_targets.R</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(targets)</span>
-<span id="cb2-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(tarchetypes)</span>
-<span id="cb2-3"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_source</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"R"</span>)</span>
-<span id="cb2-4"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_option_set</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">packages =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"stats"</span>))</span>
-<span id="cb2-5"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">list</span>(</span>
-<span id="cb2-6">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_file_read</span>(sales, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"data/sales.csv"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">read =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">read.csv</span>(<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">!!</span>.x)),</span>
-<span id="cb2-7">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_target</span>(sales_clean, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">clean_sales</span>(sales)),</span>
-<span id="cb2-8">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_target</span>(model, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">fit_model</span>(sales_clean)),</span>
-<span id="cb2-9">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_target</span>(model_summary, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summarise_model</span>(model)),</span>
-<span id="cb2-10">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_file</span>(coefs_file, <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">write_coefs</span>(model_summary, <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"out/coefs.csv"</span>))</span>
-<span id="cb2-11">)</span></code></pre></div></div>
-<p>and the functions behind it, in <code>R/analysis_functions.R</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">clean_sales <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(sales) {</span>
-<span id="cb3-2">  sales <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> sales[sales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>year <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2020</span>, ]</span>
-<span id="cb3-3">  sales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>rev <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">log</span>(sales<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>rev)</span>
-<span id="cb3-4">  sales</span>
-<span id="cb3-5">}</span>
-<span id="cb3-6"></span>
-<span id="cb3-7">fit_model <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(sales_clean) <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lm</span>(rev <span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">~</span> region, sales_clean)</span>
-<span id="cb3-8"></span>
-<span id="cb3-9">summarise_model <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(model) <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">summary</span>(model)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>coefficients</span>
-<span id="cb3-10"></span>
-<span id="cb3-11">write_coefs <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(model_summary, path) {</span>
-<span id="cb3-12">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dir.create</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">dirname</span>(path), <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">showWarnings =</span> <span class="cn" style="color: #8f5902;
-background-color: null;
-font-style: inherit;">FALSE</span>)</span>
-<span id="cb3-13">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">write.csv</span>(model_summary, path)</span>
-<span id="cb3-14">  path</span>
-<span id="cb3-15">}</span></code></pre></div></div>
-<p>A few things happened along the way:</p>
-<ul>
-<li>The three lines that build and clean <code>df</code> became one step, <code>sales_clean</code>. A step is a meaningful object (a dataset, a model, a summary, a file), not every assignment.</li>
-<li>Steps got names that say what they hold (<code>sales_clean</code>, not <code>df</code>), and their functions got verbs (<code>clean_sales()</code>).</li>
-<li>The input CSV is tracked, so editing <code>data/sales.csv</code> reruns everything downstream. The output CSV is tracked as a file too.</li>
-<li><code>rm(list = ls())</code>, <code>setwd()</code> and <code>print()</code> were dropped: they don’t belong in a pipeline. Each dropped line is listed, with the reason, in a report.</li>
-</ul>
-</section>
-<section id="it-checks-its-own-work" class="level2">
-<h2 class="anchored" data-anchor-id="it-checks-its-own-work">It checks its own work</h2>
-<p>This is the part I care most about. A rewrite that <em>looks</em> right isn’t enough, so targetfy doesn’t decide on its own that the pipeline is correct. A bundled R script runs your original scripts and the new pipeline, each in a throwaway copy of the project, and compares the results: the final objects and the files written. The conversion is accepted only when they match. If they don’t, Claude reads what differs, fixes the pipeline and tries again.</p>
-<p>It also never touches your files. Your scripts, data and <code>renv.lock</code> stay as they are; targetfy only adds the pipeline, the functions, and the report next to them. If you already have a <code>_targets.R</code>, it writes <code>targets_analysis.R</code> with its own store instead, so your existing pipeline’s cache is safe. And it installs nothing: if a package is missing, it tells you.</p>
-<p>At the end, it runs <code>tar_glimpse()</code> and shows you the pipeline’s graph. This is the real one for the example above:</p>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/glimpse.png" class="img-fluid"></p>
-</section>
-<section id="then-optionally-make-it-faster" class="level2">
-<h2 class="anchored" data-anchor-id="then-optionally-make-it-faster">Then, optionally, make it faster</h2>
-<p>Once the pipeline passes the check, targetfy offers improvements one at a time, each tied to a specific step. You can say no to all of them:</p>
-<ul>
-<li><strong>Storage formats</strong>, such as <code>qs2</code> or parquet, for big objects.</li>
-<li><strong>Dynamic branching</strong>, when a step loops over groups, files or parameters, so each branch caches on its own.</li>
-<li><strong>Parallel workers</strong> with {crew}, when steps can run at the same time.</li>
-</ul>
-<p>Each one is checked again. If an improvement changes the results, it’s undone.</p>
-</section>
-<section id="try-it" class="level2">
-<h2 class="anchored" data-anchor-id="try-it">Try it</h2>
-<p>You need <a href="https://claude.com/claude-code">Claude Code</a> and R with <code>targets</code>, <code>tarchetypes</code>, <code>callr</code> and <code>jsonlite</code>. Install the skill with:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">git</span> clone https://github.com/Athospd/targetfy.git ~/.claude/skills/targetfy</span></code></pre></div></div>
-<p>Then open your project in Claude Code and ask it to convert your script, or a sequence of scripts in run order (<code>01_load.R</code>, <code>02_model.R</code>, …). When one script saves an <code>.rds</code> that the next one reads, that becomes a direct link between steps.</p>
-<p>For now it supports plain <code>.R</code> files. R Markdown and Quarto documents are planned.</p>
-<p>It’s new, so I’d love to hear how it does on your scripts. Issues and ideas are welcome on <a href="https://github.com/Athospd/targetfy">GitHub</a>.</p>
-
-
-</section>
-
- ]]></description>
-  <category>r</category>
-  <category>targets</category>
-  <category>claude code</category>
-  <category>ai</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/</guid>
-  <pubDate>Sat, 21 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/targetfy.png" medium="image" type="image/png" height="81" width="144"/>
 </item>
 </channel>
 </rss>

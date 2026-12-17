@@ -114,7 +114,7 @@
 </tr>
 </tbody>
 </table>
-<p>That’s about 5 minutes from two empty folders to a served churn model and a gated docs assistant. Every step exited with code 0. Two of the results were still wrong.</p>
+<p>That’s about 5 minutes from two empty folders to a served churn model and a gated docs assistant. The first try at the September cut ran out of memory on the laptop, in two steps, and passed on a plain retry. Every other step passed the first time. Two of the results were still wrong.</p>
 </section>
 <section id="what-the-rebuild-found" class="level2">
 <h2 class="anchored" data-anchor-id="what-the-rebuild-found">What the rebuild found</h2>
@@ -124,7 +124,7 @@ background-color: null;
 font-style: inherit;">"SET threads = 1"</span>)  <span class="co" style="color: #5E5E5E;
 background-color: null;
 font-style: inherit;"># parallel float sums change order run to run, and LightGBM's splits with them</span></span></code></pre></div></div>
-<p>Three runs now produce the same model file, byte for byte, with an AUC of 0.7974. With 13 thousand validation rows, the 0.003 spread doesn’t change any conclusion in part 1. It would have broken any check that compares one training run with another, which is what the promotion gate on Databricks does. On Databricks, Spark has the same property: a <code>sum</code> over a double column is not guaranteed to come out the same twice.</p>
+<p>Three runs now produce the same model file, byte for byte, with an AUC of 0.7974. With 13 thousand validation rows, the 0.003 spread doesn’t change any conclusion in part 1. It also wouldn’t trip the promotion gate on Databricks, which allows a drop of up to 0.005. But it breaks any check that expects the same model from the same data, and it means a rebuilt image is never quite the one that was tested. On Databricks, Spark has the same property: a <code>sum</code> over a double column is not guaranteed to come out the same twice.</p>
 <p><strong>The docs changed under the eval.</strong> In part 7, I added the posts for parts 4 to 6 to the assistant’s docs. Those posts quote the gate questions word for word. Every eval run recorded the eval set’s version and the prompt’s version, but not which docs retrieval searched, so nothing would have noticed. On the new docs, 6 of the 20 answerable gate questions now get a chunk from the new posts in their top 4. One answer changed. “How much CPU and memory does each API pod request?” used to be answered from the Kubernetes post. Now two chunks from part 6, which mention pods and cost, outrank the right one, and the model says the docs don’t cover it. The old gate compared that run with the part 6 run and said PASS, because one new failure is within its tolerance.</p>
 <p>The fix is the same as for the eval set: a version. Each run now records a fingerprint of the chunks it searched, made of their ids and content hashes, and the gate refuses to compare runs made on different docs:</p>
 <pre><code>$ python llm/eval.py gate gate-local-c gate-local-e
@@ -2743,6 +2743,7 @@ font-style: inherit;">4335</span></span>
 <span id="cb1-8"><span class="fu" style="color: #4758AB;
 background-color: null;
 font-style: inherit;">}</span></span></code></pre></div></div>
+<p><em>Update: <a href="../2026-12-17-mlops-to-llmops-end-to-end/">part 8</a> found that this training wasn’t repeatable: the same files gave a validation AUC between 0.7979 and 0.8004 from run to run. <code>export.py</code> now runs DuckDB on one thread and gives 0.7974 every time, so its model, and the <code>p_churn</code> values below, differ slightly from the ones shown here.</em></p>
 <p>The row counts match the Databricks run exactly. The validation AUC is 0.798, against 0.797 for LightGBM with default settings on Databricks: same data, same split, a different LightGBM build.</p>
 <p><code>api/app.py</code> is a small FastAPI app with three routes. <code>/predict/{customer_id}</code> looks up the customer’s features and returns the probability. The other two exist for Kubernetes:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="at" style="color: #657422;

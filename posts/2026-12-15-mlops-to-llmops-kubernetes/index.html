@@ -86,8 +86,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-b78bc898bbbbb594d628fcbdab6526fe.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-101d0b7cc282e676a942feea72518b6f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../../site_libs/bootstrap/bootstrap-dark-13906a57c65601accddebbee0afe7d47.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-d37523ae1796207e523ed655a0267782.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-057660471552cae54854ccc628b49136.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -494,6 +494,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"valid_auc_recency"</span><span class="fu">:</span> <span class="fl">0.7443</span><span class="fu">,</span></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>  <span class="dt">"n_customers_served"</span><span class="fu">:</span> <span class="dv">4335</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><em>Update: <a href="../2026-12-17-mlops-to-llmops-end-to-end/">part 8</a> found that this training wasn’t repeatable: the same files gave a validation AUC between 0.7979 and 0.8004 from run to run. <code>export.py</code> now runs DuckDB on one thread and gives 0.7974 every time, so its model, and the <code>p_churn</code> values below, differ slightly from the ones shown here.</em></p>
 <p>The row counts match the Databricks run exactly. The validation AUC is 0.798, against 0.797 for LightGBM with default settings on Databricks: same data, same split, a different LightGBM build.</p>
 <p><code>api/app.py</code> is a small FastAPI app with three routes. <code>/predict/{customer_id}</code> looks up the customer’s features and returns the probability. The other two exist for Kubernetes:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">@app.get</span>(<span class="st">"/healthz"</span>)  <span class="co"># liveness: the process answers</span></span>

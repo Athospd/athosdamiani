@@ -10,7 +10,235 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Thu, 17 Dec 2026 22:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 17 Dec 2026 23:00:00 GMT</lastBuildDate>
+<item>
+  <title>From MLOps to LLMOps, part 6: API or GPU? Latency and cost, measured</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-api-or-gpu/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-api-or-gpu/thumbnail.png" class="img-fluid"></p>
+<p>Up to now the docs assistant has run on <code>qwen3.5:4b</code> on my laptop’s GPU, which costs nothing per call. A hosted API costs money per call but needs no GPU. This part measures the trade on the eval from <a href="../2026-12-17-mlops-to-llmops-evals/">part 5</a>, so that “cheaper” or “faster” can’t hide “worse”.</p>
+<p>The comparison is the docs assistant itself, unchanged: same retrieval (top 4 chunks, from <a href="../2026-12-17-mlops-to-llmops-retrieval/">part 4</a>), same prompt, same JSON schema for the answer, same grader. Only the model behind the call changes. The code is <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/eval.py"><code>llm/eval.py</code></a> (the <code>--model claude-…</code> path) and <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/_compare_backends.py"><code>llm/_compare_backends.py</code></a>, and every number below is in <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/logs/eval-backends.txt"><code>llm/logs/eval-backends.txt</code></a>.</p>
+<section id="the-twins" class="level2">
+<h2 class="anchored" data-anchor-id="the-twins">The twins</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Serving the churn model (MLOps)</th>
+<th>Serving the docs assistant (LLMOps)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Your own cluster or a managed endpoint</td>
+<td>Your own GPU or a hosted API</td>
+</tr>
+<tr class="even">
+<td>Cost per hour of compute</td>
+<td>Cost per token, in and out</td>
+</tr>
+<tr class="odd">
+<td>p50/p99 from a load test</td>
+<td>p50/p90 per answer, from the eval runs</td>
+</tr>
+<tr class="even">
+<td>The promotion gate decides if the new model may serve</td>
+<td>The same part 5 gate decides if the new backend may answer</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="the-same-call-through-the-api" class="level2">
+<h2 class="anchored" data-anchor-id="the-same-call-through-the-api">The same call, through the API</h2>
+<p>The API path is one function. It sends the same system prompt and excerpts and asks for the same Pydantic schema, and records the token counts so each answer has a price:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># USD per million tokens (input, output), published prices on 2026-12-17</span></span>
+<span id="cb1-2">PRICE <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"claude-haiku-5-5"</span>: (<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.10</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.50</span>),</span>
+<span id="cb1-3">         <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"claude-sonnet-5-5"</span>: (<span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.00</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">10.00</span>)}</span>
+<span id="cb1-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># thinking off, to match the local model</span></span>
+<span id="cb1-5">THINKING_OFF <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"claude-haiku-5-5"</span>: {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"type"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"disabled"</span>},</span>
+<span id="cb1-6">                <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"claude-sonnet-5-5"</span>: {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"type"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"between_tools"</span>}}</span>
+<span id="cb1-7"></span>
+<span id="cb1-8"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> ask_claude(model, system, user):</span>
+<span id="cb1-9">    m <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> anthropic.Anthropic().messages.parse(</span>
+<span id="cb1-10">        model<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>model, max_tokens<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1024</span>, system<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>system,</span>
+<span id="cb1-11">        thinking<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>THINKING_OFF[model], output_format<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>Answer,</span>
+<span id="cb1-12">        messages<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>[{<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"role"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"user"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"content"</span>: user}])</span>
+<span id="cb1-13">    u <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> m.usage</span>
+<span id="cb1-14">    pin, pout <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> PRICE[model]</span>
+<span id="cb1-15">    usd <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> (u.input_tokens <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> pin <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span> u.output_tokens <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> pout) <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1e6</span></span>
+<span id="cb1-16">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> m.parsed_output, {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"prompt_eval_count"</span>: u.input_tokens,</span>
+<span id="cb1-17">                             <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"eval_count"</span>: u.output_tokens, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"usd"</span>: usd}</span></code></pre></div></div>
+<p>Two differences from the local call can’t be removed. There’s no temperature: Haiku 5.5 rejects sampling parameters, so I can’t pin it to 0 as I did locally. And the tokenizers differ: the same prompts count as a median of 2,695 tokens on Claude and 1,655 on qwen. The price uses Claude’s count, because that’s what is billed.</p>
+</section>
+<section id="quality-first-the-gate" class="level2">
+<h2 class="anchored" data-anchor-id="quality-first-the-gate">Quality first: the gate</h2>
+<p>Each API model is a challenger, and the laptop is the champion. Same rule as part 5: blocked if it breaks more than one question the champion passed.</p>
+<pre class="text"><code>set   laptop (champion)  challenger   pass   new failures  new passes
+gate  24/25              Haiku 5.5    25/25  0             1   PASS
+gate  24/25              Sonnet 5.5   25/25  0             1   PASS
+dev   26/31              Haiku 5.5    27/31  0             1   PASS
+dev   26/31              Sonnet 5.5   27/31  0             1   PASS</code></pre>
+<p>Both pass, and both fix the same two questions the laptop refused with the answer in front of it. I read those four answers rather than trust the grader. They’re right, with the numbers from the docs: “Apply complete! Resources: 5 added”, and p50 30 ms, p95 60 ms, p99 101 ms for the load test.</p>
+<p>Haiku and Sonnet failed the same four dev questions. Three of them are retrieval misses: the right chunk wasn’t among the four, so a bigger model can’t help. The fourth is <code>--kubelet-insecure-tls</code>. Its “why” is in a chunk that wasn’t retrieved, and both API models said so (“they don’t explain why the flag is required”). The laptop model, given the same excerpts, wrote an answer that missed the point. The grader fails all three, which is right, but the API models failed in a better way.</p>
+<p>What this eval can’t do is separate Haiku from Sonnet. Both are at 25/25 on the gate set and 27/31 on dev, with identical failures. The set is too easy at the top. A harder set, with questions that need two chunks combined, would be the next eval to write before paying for the larger model.</p>
+</section>
+<section id="latency-and-how-much-it-moves" class="level2">
+<h2 class="anchored" data-anchor-id="latency-and-how-much-it-moves">Latency, and how much it moves</h2>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-api-or-gpu/latency.png" class="img-fluid figure-img"></p>
+<figcaption>Median and p90 seconds per answer for every run of the 25 gate questions, from llm/logs/eval-backends.txt.</figcaption>
+</figure>
+</div>
+<p>On the gate set the API answers in a median of 1.4 to 1.7 s, network included, for both models, in every run (on the dev set’s longer answers, up to 2.0 s). The laptop is the one that moves. Its four runs of the same questions, same code and same verdicts, had medians of 3.87, 3.78, 1.44 and 1.77 s. That is 2.7 times apart.</p>
+<p>I don’t know the full reason. Runs a and b were during part 5, after a long stretch of GPU runs, with the kind cluster and Docker running; c and d were later. During run d I sampled the GPU with <code>nvidia-smi</code> every 250 ms: 82 W mean, up to 90 °C, and a median clock of 675 MHz against a 1,560 MHz peak. So it ran hot, and was still fast that time. Whatever slowed runs a and b, a laptop GPU’s latency depends on state I don’t control. A gate that included latency would have to run both versions back to back, not compare with a number from last week.</p>
+<p>The other run-to-run difference is the text. Two local runs gave identical answers to 24 or 25 of the 25 questions. Two API runs gave identical text on only 8 of 25, with no temperature to pin. The verdicts didn’t change in any pair. Grading facts rather than strings, as in part 5, is what makes the API usable in a gate at all.</p>
+</section>
+<section id="cost-per-1000-answers" class="level2">
+<h2 class="anchored" data-anchor-id="cost-per-1000-answers">Cost per 1,000 answers</h2>
+<p>From the token counts the API returned, at the published prices:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Backend</th>
+<th>Pass, gate set</th>
+<th>Cost per 1,000 answers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Laptop GPU, <code>qwen3.5:4b</code></td>
+<td>24/25</td>
+<td>43 Wh of GPU energy</td>
+</tr>
+<tr class="even">
+<td>Claude Haiku 5.5</td>
+<td>25/25</td>
+<td>$0.33</td>
+</tr>
+<tr class="odd">
+<td>Claude Sonnet 5.5</td>
+<td>25/25</td>
+<td>$6.66</td>
+</tr>
+</tbody>
+</table>
+<p>The 43 Wh is the GPU only, from the run d samples, and includes the query embeddings. At an electricity price of $0.20 per kWh (use your own), that’s under one cent per 1,000 answers. It leaves out the laptop itself, the time I keep it on, and the fact that it serves one user at a time.</p>
+<p>Sonnet costs 20 times as much as Haiku here, for the same verdicts on every question. On this eval there’s no reason to pay for it. That’s a statement about this eval as much as about the models.</p>
+<p>All of this part’s API calls, the test calls included, cost under $0.60.</p>
+</section>
+<section id="what-i-can-answer-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-can-answer-now">What I can answer now</h2>
+<ul>
+<li><strong>API or GPU for a feature like this?</strong> On this eval, Haiku 5.5 matches or beats the local 4B model on every question, answers in a steady 1.4 to 1.7 s, and costs $0.33 per 1,000 answers. The laptop is free per call, but its latency moved 2.7 times between runs. For anything with more than one user, I’d start with the API and keep the eval to check the bill and the answers.</li>
+<li><strong>How do you compare two backends fairly?</strong> Same retrieval, same prompt, same schema, the same held-out questions, and the same gate. Then latency and cost, which only matter once quality has passed.</li>
+<li><strong>Is the bigger model worth it?</strong> Not measurably, here. Before paying 20 times more, write questions the smaller model fails.</li>
+<li><strong>What’s different about evaluating an API model?</strong> You can’t fix its sampling, so the text changes between runs. Grade facts, not strings, and measure the run-to-run variation as in part 5.</li>
+</ul>
+<p>Next in the series: part 7, monitoring an LLM feature without labels, and guardrails. The churn model gets its labels a month later; the docs assistant never gets them.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>llm</category>
+  <category>ai</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-api-or-gpu/</guid>
+  <pubDate>Thu, 17 Dec 2026 23:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-api-or-gpu/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>From MLOps to LLMOps, part 5: evals, and the gate that blocks a bad prompt</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -183,7 +411,7 @@ font-style: inherit;">&lt;=</span> max_new_failures</span></code></pre></div></d
 <li><strong>How do you stop a bad prompt reaching production?</strong> The same way as a bad model: the challenger answers the same held-out questions as the champion, and the gate blocks it if it breaks more than a set number the champion passed. Measure the run-to-run noise first, because the threshold depends on it. Here the noise was zero at temperature 0.</li>
 <li><strong>What should an eval record?</strong> The eval set’s version, along with the prompt, model and retrieval settings. In this post, a single label fix moved the metric without any change to the system.</li>
 </ul>
-<p>Next in the series: part 6, API or GPU, with latency and cost measured. The gate set from this post is how I’ll check that a cheaper option doesn’t also answer worse.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-api-or-gpu/">part 6, API or GPU</a>, with latency and cost measured. The gate set from this post is how I’ll check that a cheaper option doesn’t also answer worse.</p>
 
 
 </section>
@@ -3253,7 +3481,7 @@ font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <li><a href="../2026-12-17-mlops-to-llmops-llm-basics/">One LLM call, measured: tokens, latency, cost, structured output</a></li>
 <li><a href="../2026-12-17-mlops-to-llmops-retrieval/">Retrieval, with checks: from ingestion to a real answer</a></li>
 <li><a href="../2026-12-17-mlops-to-llmops-evals/">Evals: the validation metric you have to design, and the gate that blocks a bad prompt</a></li>
-<li>API or GPU? Latency and cost, measured</li>
+<li><a href="../2026-12-17-mlops-to-llmops-api-or-gpu/">API or GPU? Latency and cost, measured</a></li>
 <li>Monitoring an LLM feature without labels, and guardrails</li>
 <li>The whole project, end to end</li>
 </ol>
@@ -13979,104 +14207,6 @@ font-style: inherit;">git</span> clone https://github.com/Athospd/targetfy.git ~
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/</guid>
   <pubDate>Sat, 21 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-21-targetfy/targetfy.png" medium="image" type="image/png" height="81" width="144"/>
-</item>
-<item>
-  <title>{targetsboard}: a Shiny + React board for {targets} pipelines</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>This weekend’s project was <a href="https://github.com/Athospd/targetsboard">{targetsboard}</a>, an alternative Shiny + React UI to monitor and (perhaps one day) control <a href="https://books.ropensci.org/targets/">{targets}</a>’ DAGs. For those familiar with {targets}, it serves as an alternative to the default <code>tar_watch()</code>.</p>
-<video src="targetsboard.mp4" autoplay="" loop="" muted="" playsinline="" style="width: 100%; height: auto;" aria-label="targetsboard showing a targets DAG updating while tar_make() runs">
-</video>
-<p>I absolutely LOVE the {targets} package, and I mostly did this project for fun (and it was indeed fun!). However, it will take some time to make it minimally viable, so I’m publishing it with the hope of finding skilled folks to help take the idea and develop a proper version.</p>
-<section id="the-idea" class="level2">
-<h2 class="anchored" data-anchor-id="the-idea">The idea</h2>
-<p>The main concept of this project is to propose a data orchestration tool designed with Data Scientists in mind, emphasizing reproducibility, reporting, and a robust feedback loop. It would be fantastic to have an Airflow-grade tool centered on Data Science!</p>
-<p>And honestly, I believe that R has what it takes to be a leading force in this area. R has the potential to be an enterprise-ready, first-class citizen in MLOps. Packages like {targets}, {shiny}, {reactR}, {tidyverse}, {quarto}, {vetiver}, {sparklyr}, {dbplyr}, etc., are simply AMAZING!</p>
-</section>
-<section id="how-to-try-it" class="level2">
-<h2 class="anchored" data-anchor-id="how-to-try-it">How to try it</h2>
-<p>The package is at an ultra-early, experimental stage. Install the development version from GitHub:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1">remotes<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">install_github</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"Athospd/targetsboard"</span>)</span></code></pre></div></div>
-<p>In your normal, day-to-day targets workflow, launch the board with <code>tar_board()</code>. It runs in the background and is served at <code>localhost:9999</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(targetsboard)</span>
-<span id="cb2-2"></span>
-<span id="cb2-3"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># launch the app</span></span>
-<span id="cb2-4">app <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_board</span>()</span>
-<span id="cb2-5"></span>
-<span id="cb2-6"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># go to localhost:9999 where the board is being served</span></span>
-<span id="cb2-7"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">browseURL</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"http://localhost:9999"</span>)</span>
-<span id="cb2-8"></span>
-<span id="cb2-9"><span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># you can check it is alive, running on background</span></span>
-<span id="cb2-10">app<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">is_alive</span>()</span></code></pre></div></div>
-<p>It keeps track of your targets’ metadata just like <code>tar_watch()</code> would. Run your pipeline as usual and watch the DAG update:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">tar_make</span>()</span></code></pre></div></div>
-<p>When you are done, shut the app down:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">app<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">kill</span>()</span></code></pre></div></div>
-</section>
-<section id="packages-to-put-under-your-radar" class="level2">
-<h2 class="anchored" data-anchor-id="packages-to-put-under-your-radar">Packages to put under your radar</h2>
-<ul>
-<li><a href="https://books.ropensci.org/targets/">{targets}</a>: amazing data orchestration with a focus on data science.</li>
-<li><a href="https://react-r.github.io/reactR/">{reactR}</a>: a powerful templating toolkit to connect R with React components (I used the <a href="https://reactflow.dev/">reactflow</a> React lib as the DAG interface).</li>
-<li><a href="https://shiny.posit.co/">{shiny}</a>: now also available for Python, a rich web app framework, awesome for us mortal data scientists.</li>
-</ul>
-</section>
-<section id="lets-discuss-it" class="level2">
-<h2 class="anchored" data-anchor-id="lets-discuss-it">Let’s discuss it!</h2>
-<p>What orchestration tools do you know that are already DS-friendly? What data orchestration tool do you like the most? What are your thoughts on my beloved R in the MLOps field? Please let me know.</p>
-<p>Code: <a href="https://github.com/Athospd/targetsboard" class="uri">https://github.com/Athospd/targetsboard</a></p>
-
-
-</section>
-
- ]]></description>
-  <category>r</category>
-  <category>targets</category>
-  <category>shiny</category>
-  <category>reactR</category>
-  <category>mlops</category>
-  <category>packages</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/</guid>
-  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-targetsboard/thumbnail.png" medium="image" type="image/png" height="72" width="144"/>
 </item>
 </channel>
 </rss>

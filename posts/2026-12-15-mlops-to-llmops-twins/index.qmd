@@ -79,7 +79,7 @@ The posts, in order:
 2. [Terraform, the bundle for everything else](../2026-12-15-mlops-to-llmops-terraform/)
 3. [One LLM call, measured: tokens, latency, cost, structured output](../2026-12-17-mlops-to-llmops-llm-basics/)
 4. [Retrieval, with checks: from ingestion to a real answer](../2026-12-17-mlops-to-llmops-retrieval/)
-5. Evals: the validation metric you have to design, and the gate that blocks a bad prompt
+5. [Evals: the validation metric you have to design, and the gate that blocks a bad prompt](../2026-12-17-mlops-to-llmops-evals/)
 6. API or GPU? Latency and cost, measured
 7. Monitoring an LLM feature without labels, and guardrails
 8. The whole project, end to end

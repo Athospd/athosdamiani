@@ -3,10 +3,13 @@ title: "Projects"
 description: "Open-source contributions and personal projects, mostly in R."
 ---
 
-## Book
+## Books
 
 **[Pipeline-Driven Analysis in the AI Era](https://athospd.github.io/pipeline-driven-analysis/)**
 : A book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding.
+
+**[From MLOps to LLMOps](https://athospd.github.io/churn-copilot/)**
+: A book from my blog series: a churn model taken off Databricks, then extended into an LLM docs assistant with retrieval, evals and a gate, API vs GPU cost, monitoring and guardrails. Every number comes from a logged run. [Code](https://github.com/Athospd/churn-copilot)
 
 ## R & reproducible workflows
 

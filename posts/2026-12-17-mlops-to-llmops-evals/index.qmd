@@ -126,4 +126,4 @@ The first green run embedded the 69 chunks on the runner's CPU in 48 s and got t
 - **How do you stop a bad prompt reaching production?** The same way as a bad model: the challenger answers the same held-out questions as the champion, and the gate blocks it if it breaks more than a set number the champion passed. Measure the run-to-run noise first, because the threshold depends on it. Here the noise was zero at temperature 0.
 - **What should an eval record?** The eval set's version, along with the prompt, model and retrieval settings. In this post, a single label fix moved the metric without any change to the system.
 
-Next in the series: part 6, API or GPU, with latency and cost measured. The gate set from this post is how I'll check that a cheaper option doesn't also answer worse.
+Next in the series: [part 6, API or GPU](../2026-12-17-mlops-to-llmops-api-or-gpu/), with latency and cost measured. The gate set from this post is how I'll check that a cheaper option doesn't also answer worse.

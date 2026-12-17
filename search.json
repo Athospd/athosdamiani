@@ -606,7 +606,7 @@
     "href": "posts/2026-12-17-mlops-to-llmops-end-to-end/index.html#what-id-do-first-on-a-real-team",
     "title": "From MLOps to LLMOps, part 8: the whole project, end to end",
     "section": "What I’d do first on a real team",
-    "text": "What I’d do first on a real team\nIn this order, because each step makes the next one safe:\n\nWrite the eval set before the feature. Questions with checkable answers, some unanswerable, a held-out part for the gate. Grade a sample by hand and check the grader against it. Here that took 56 questions, and it found an LLM judge I’d otherwise have trusted.\nVersion everything a run depends on. The eval set, the prompt, the model and the docs. A single label fix moved the metric in part 5, and a docs update moved it in this post. Neither changed the system.\nPut the cheap half of the gate in CI first. The retrieval check needs no GPU and no API key, and it runs in seconds. The answer gate can run nightly or before a release.\nStart on an API model, and keep the comparison running. On this eval, the small API model matched the larger one at a twentieth of the price. The eval is what lets you switch later without guessing.\nLog the refusal rate from day one, and label a sample every week. The refusal rate shows that something changed; only the labels show whether the answers are right.\nRebuild from a fresh clone before calling anything done. It took 5 minutes here and found two problems that every run on my own machine had missed.\n\nWhat I didn’t build: streaming and time to first token, authentication, a load test of the LLM path, injection through documents, and anything with more than one user. Those are the next things I’d measure.\nThe code and logs for every part are in churn-copilot, and the README now has the full runbook from both clones. The eight posts will become a book, served from that repo."
+    "text": "What I’d do first on a real team\nIn this order, because each step makes the next one safe:\n\nWrite the eval set before the feature. Questions with checkable answers, some unanswerable, a held-out part for the gate. Grade a sample by hand and check the grader against it. Here that took 56 questions, and it found an LLM judge I’d otherwise have trusted.\nVersion everything a run depends on. The eval set, the prompt, the model and the docs. A single label fix moved the metric in part 5, and a docs update moved it in this post. Neither changed the system.\nPut the cheap half of the gate in CI first. The retrieval check needs no GPU and no API key, and it runs in seconds. The answer gate can run nightly or before a release.\nStart on an API model, and keep the comparison running. On this eval, the small API model matched the larger one at a twentieth of the price. The eval is what lets you switch later without guessing.\nLog the refusal rate from day one, and label a sample every week. The refusal rate shows that something changed; only the labels show whether the answers are right.\nRebuild from a fresh clone before calling anything done. It took 5 minutes here and found two problems that every run on my own machine had missed.\n\nWhat I didn’t build: streaming and time to first token, authentication, a load test of the LLM path, injection through documents, and anything with more than one user. Those are the next things I’d measure.\nThe code and logs for every part are in churn-copilot, and the README now has the full runbook from both clones. The whole series is also a book, From MLOps to LLMOps, served from that repo."
   },
   {
     "objectID": "posts/2026-12-15-mlops-to-llmops-twins/index.html",
@@ -1726,14 +1726,14 @@
     "href": "projects.html",
     "title": "Projects",
     "section": "",
-    "text": "Pipeline-Driven Analysis in the AI Era\n\nA book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding."
+    "text": "Pipeline-Driven Analysis in the AI Era\n\nA book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding.\n\nFrom MLOps to LLMOps\n\nA book from my blog series: a churn model taken off Databricks, then extended into an LLM docs assistant with retrieval, evals and a gate, API vs GPU cost, monitoring and guardrails. Every number comes from a logged run. Code"
   },
   {
-    "objectID": "projects.html#book",
-    "href": "projects.html#book",
+    "objectID": "projects.html#books",
+    "href": "projects.html#books",
     "title": "Projects",
     "section": "",
-    "text": "Pipeline-Driven Analysis in the AI Era\n\nA book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding."
+    "text": "Pipeline-Driven Analysis in the AI Era\n\nA book on building data analyses as reproducible pipelines, written for the age of AI-assisted coding.\n\nFrom MLOps to LLMOps\n\nA book from my blog series: a churn model taken off Databricks, then extended into an LLM docs assistant with retrieval, evals and a gate, API vs GPU cost, monitoring and guardrails. Every number comes from a logged run. Code"
   },
   {
     "objectID": "projects.html#r-reproducible-workflows",

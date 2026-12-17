@@ -10,7 +10,424 @@
 <atom:link href="https://athospd.github.io/athosdamiani/blog.xml" rel="self" type="application/rss+xml"/>
 <description>Notes on data science, data engineering and code — written in Quarto with R and Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Tue, 15 Dec 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Thu, 17 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>From MLOps to LLMOps, part 3: one LLM call, measured</title>
+  <dc:creator>Athos Damiani</dc:creator>
+  <link>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-llm-basics/</link>
+  <description><![CDATA[ 
+
+
+
+
+
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-llm-basics/thumbnail.png" class="img-fluid"></p>
+<p><a href="../2026-12-15-mlops-to-llmops-twins/">Part 0</a> of this series said that most MLOps ideas have an LLMOps twin. Parts <a href="../2026-12-15-mlops-to-llmops-kubernetes/">1</a> and <a href="../2026-12-15-mlops-to-llmops-terraform/">2</a> covered the platform side. This part covers the model itself, from an engineer’s point of view: what one call costs, how long it takes, why the time varies, and how to get JSON out of it that a program can trust.</p>
+<p>The feature is the first one in the capstone: a customer-success manager sees a churn score and wants to know why. The churn model from part 1 already produces the score and each feature’s push on it. An LLM turns that into two or three sentences and one suggested action. The code is <a href="https://github.com/Athospd/churn-copilot/blob/main/llm/explain.py"><code>llm/explain.py</code></a> in churn-copilot.</p>
+<p>I ran it on a small open model on my own laptop: <code>qwen3.5:4b</code> (4.2 billion parameters, 4-bit) through <a href="https://ollama.com">Ollama</a>, on an RTX 3070 Laptop GPU with 8 GB. Every number below comes from those runs. The raw logs are in the repo, in <code>llm/logs/</code> and <code>llm/runs/</code>. A hosted API comes in part 6, which compares the two.</p>
+<section id="the-twin-model.predict-becomes-a-prompt" class="level2">
+<h2 class="anchored" data-anchor-id="the-twin-model.predict-becomes-a-prompt">The twin: <code>model.predict()</code> becomes a prompt</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Churn model (MLOps)</th>
+<th>The explanation (LLMOps)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A feature row</td>
+<td>A JSON payload: the score, each feature’s value, the median over all customers, and its contribution to the score</td>
+</tr>
+<tr class="even">
+<td><code>model.predict(row)</code></td>
+<td>One chat call with a fixed system prompt</td>
+</tr>
+<tr class="odd">
+<td>The output is a number</td>
+<td>The output is text, constrained to a JSON schema</td>
+</tr>
+<tr class="even">
+<td>The cost per score is about the same for everyone</td>
+<td>The cost grows with the tokens in and the tokens out</td>
+</tr>
+<tr class="odd">
+<td>AUC on a validation set</td>
+<td>Nothing yet. Part 5 builds the eval. This part only counts what code can check</td>
+</tr>
+</tbody>
+</table>
+<p>The payload for one customer looks like this. Features are sorted by how hard they push, and the contributions are LightGBM’s own (<code>pred_contrib=True</code>), in log-odds:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode json code-with-copy"><code class="sourceCode json"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"customer_id"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12753</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"p_churn"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.476</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"average_p_churn_all_customers"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.6</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-2"> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"features"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span></span>
+<span id="cb1-3">   <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"orders_365d"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span>     <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"value"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5.0</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span>  <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"median"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2.0</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span>   <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"contribution"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">-0.653</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">},</span></span>
+<span id="cb1-4">   <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"avg_basket_365d"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"value"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3324.182</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span></span>
+<span id="cb1-5">                       <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"median"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">288.705</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"contribution"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.608</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">},</span></span>
+<span id="cb1-6">   <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"recency_days"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span>    <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">{</span><span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"value"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">36.0</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"median"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">112.0</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">,</span> <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">"contribution"</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">:</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">-0.401</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">},</span></span>
+<span id="cb1-7">   <span class="er" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">...</span><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">}}</span></span></code></pre></div></div>
+<p>The call sends that payload, a 1,300-character system prompt, and a JSON schema built from a Pydantic model:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">class</span> Reason(BaseModel):</span>
+<span id="cb2-2">    feature: Literal[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"recency_days"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"tenure_days"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"orders_90d"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"orders_365d"</span>,</span>
+<span id="cb2-3">                     <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"spend_365d"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"avg_basket_365d"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"return_line_share_365d"</span>]</span>
+<span id="cb2-4">    direction: Literal[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"towards churn"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"away from churn"</span>]</span>
+<span id="cb2-5">    evidence: <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">str</span></span>
+<span id="cb2-6"></span>
+<span id="cb2-7"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">class</span> Explanation(BaseModel):</span>
+<span id="cb2-8">    headline: <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">str</span></span>
+<span id="cb2-9">    reasons: <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">list</span>[Reason]</span>
+<span id="cb2-10">    suggested_action: <span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">str</span></span>
+<span id="cb2-11"></span>
+<span id="cb2-12">body <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"model"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"qwen3.5:4b"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"stream"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"think"</span>: <span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>,</span>
+<span id="cb2-13">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"options"</span>: {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"temperature"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"num_predict"</span>: <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4096</span>},</span>
+<span id="cb2-14">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"format"</span>: Explanation.model_json_schema(),</span>
+<span id="cb2-15">        <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"messages"</span>: [{<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"role"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"system"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"content"</span>: SYSTEM},</span>
+<span id="cb2-16">                     {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"role"</span>: <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"user"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"content"</span>: json.dumps(payload)}]}</span></code></pre></div></div>
+</section>
+<section id="tokens-what-goes-in-and-what-comes-out" class="level2">
+<h2 class="anchored" data-anchor-id="tokens-what-goes-in-and-what-comes-out">Tokens: what goes in and what comes out</h2>
+<p>Over 100 customers, the median call read <strong>671 tokens</strong> and wrote <strong>236</strong>. The input barely moves, from 664 to 675, because it is the same prompt with different numbers. The output varies much more, from 150 to 531 tokens, because the model decides how long to talk.</p>
+<p>That difference matters for both cost and latency. Reading the prompt happens in parallel. In this run it took a median 0.95 s for all 671 tokens. Writing happens one token at a time, and each token is a full pass through the model’s 4.2 billion weights. The same calls spent a median 14.5 s writing. Across the 100 calls, total time and output tokens had a correlation of <strong>0.996</strong>. <strong>For this feature, latency is the length of the answer.</strong></p>
+</section>
+<section id="why-the-same-request-is-sometimes-much-slower" class="level2">
+<h2 class="anchored" data-anchor-id="why-the-same-request-is-sometimes-much-slower">Why the same request is sometimes much slower</h2>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-llm-basics/latency.png" class="img-fluid figure-img"></p>
+<figcaption>Where one call’s time goes, from the logged runs.</figcaption>
+</figure>
+</div>
+<p>I found four causes, all in the logs.</p>
+<ol type="1">
+<li><strong>The model isn’t loaded yet.</strong> The first call after Ollama unloads the model spends 6.1 s loading 5 GB into the GPU before it reads a single token. Ollama keeps a model loaded for a while after each call (5 minutes by default; the script asks for 10), so this happens after an idle period and after every restart. That is the twin of a serving endpoint scaled to zero.</li>
+<li><strong>A longer answer.</strong> The median answer took 15.6 s and the longest (531 tokens) took 34.1 s, at the same writing speed.</li>
+<li><strong>Heat.</strong> This one I didn’t expect. Over the first five calls, the GPU clock fell from 1,414 to 489 MHz, and writing speed fell from 83 to 40 tokens/s. By the 100-customer run the GPU sat at 90 °C and about 220 MHz, writing 16 tokens/s. A laptop’s cooling can’t sustain this load. A server GPU with proper cooling wouldn’t throttle like this, which is one of the reasons part 6 compares against rented hardware.</li>
+<li><strong>The client, not the model.</strong> My first version took 2.3 s to show the first word, while Ollama reported 0.4 s for the whole call. The URL was <code>localhost</code>. On Windows that tries IPv6 first and falls back after about 2 seconds. Changing it to <code>127.0.0.1</code> brought the first word to 0.2 s. Ollama’s own timings (<code>load_duration</code>, <code>prompt_eval_duration</code>, <code>eval_duration</code>) are what showed the gap. The lesson is to measure the server’s time and the client’s time separately.</li>
+</ol>
+<p>Time to the first word stayed between 0.2 and 1.3 s once the model was loaded, even on the hot GPU. With streaming, that is the wait a user actually feels.</p>
+</section>
+<section id="getting-json-out-valid-is-not-the-same-as-right" class="level2">
+<h2 class="anchored" data-anchor-id="getting-json-out-valid-is-not-the-same-as-right">Getting JSON out: valid is not the same as right</h2>
+<p>I ran the same 100 customers twice: once with the schema passed as <code>format</code>, and once with the JSON shape only described in the prompt.</p>
+<ul>
+<li><strong>With the schema:</strong> 100 out of 100 answers parsed and validated.</li>
+<li><strong>Without it:</strong> also 100 out of 100. At temperature 0 the two runs gave identical explanations for 84 of the 100 customers.</li>
+</ul>
+<p>So in this sample the schema didn’t make the output better. It made it guaranteed. Ollama constrains generation to the schema, so a token that would break it can’t be chosen. On a different model, a longer answer or a higher temperature, the prompt-only version would eventually break, and the schema version wouldn’t. It is the cheap part, and it belongs in every call.</p>
+<p>What the schema can’t check is whether the content is right. Because each reason carries a <code>direction</code> field, a few lines of code can compare it with the sign of the contribution the model was given:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">sign <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"towards churn"</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> feats[r.feature][<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"contribution"</span>] <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&gt;</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">else</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"away from churn"</span></span>
+<span id="cb3-2"><span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">if</span> r.direction <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">!=</span> sign:</span>
+<span id="cb3-3">    errs.append(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>r<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>feature<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">: said </span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>r<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">.</span>direction<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span>)</span></code></pre></div></div>
+<p>In the schema run:</p>
+<ul>
+<li><strong>20 of the 100 answers</strong> had at least one reason pointing the wrong way. That is 24 of 291 reasons, and only 2 of those 24 were on features with a contribution smaller than 0.05, where the sign hardly matters.</li>
+<li><strong>28 answers</strong> put a feature outside the top three among their first three reasons. The prompt says to pick the largest contributions.</li>
+<li><strong>17 answers</strong> gave four or more reasons, against “two or three”. The schema has no length limit, so nothing stopped them.</li>
+</ul>
+<p>Customer 12753 above is a typical case. The model was given <code>orders_365d</code> with a value of 5, a median of 2 and a contribution of −0.653. It answered:</p>
+<blockquote class="blockquote">
+<p>“They have placed far fewer orders in the last year (5) compared to the typical customer (2), indicating a drop in purchase frequency.” (direction: <code>towards churn</code>)</p>
+</blockquote>
+<p>The answer is valid JSON, the field name is from the list, and the numbers are right, but the reasoning is backwards. A customer-success manager would act on it. Without the <code>direction</code> field, this error would be prose, and only a person or another model could catch it. With the field, an assert catches it.</p>
+<p>The number check was less useful. It flags any number in the text that isn’t in the input, after allowing for rounding and percentages. It flagged 23 answers, and I read all 23:</p>
+<ul>
+<li>15 were correct roundings or conversions the checker doesn’t understand: “over £3,000” for 3,185.98, or “nearly 10 months” for 297 days. One of them also quoted a raw contribution as “0.23 points”, which is the jargon the prompt bans.</li>
+<li>7 were deadlines in the suggested action (“within the next 30 days”). They aren’t facts about the customer, but nothing in the input supports them either.</li>
+<li>1 was a real error: “Spending £1,563 in the last year is lower than the median of £642”. Both numbers are right, and the comparison is wrong.</li>
+</ul>
+<p>So among the numbers, there were no invented facts, a lot of noise, and one real error the check found by accident. Checks like these are the start of part 5. They are fast, free and run in CI, but they only cover what is structured. The rest needs a graded eval.</p>
+</section>
+<section id="temperature" class="level2">
+<h2 class="anchored" data-anchor-id="temperature">Temperature</h2>
+<p>Temperature controls how much randomness goes into choosing each token. I explained customer 17463 ten times at temperature 0 and ten times at temperature 1.</p>
+<ul>
+<li><strong>Temperature 0:</strong> ten identical answers, with the same wrong direction in all ten.</li>
+<li><strong>Temperature 1:</strong> ten different answers, and 8 of the 10 had a wrong direction.</li>
+</ul>
+<p>Randomness didn’t fix the error. It made it unpredictable. For a feature like this I’d keep temperature at 0: a bad answer can be reproduced, and a test can pin it. (Anthropic’s newest models no longer accept a temperature at all, which is one more reason not to depend on it.)</p>
+</section>
+<section id="thinking-what-it-costs-on-a-small-model" class="level2">
+<h2 class="anchored" data-anchor-id="thinking-what-it-costs-on-a-small-model">Thinking: what it costs on a small model</h2>
+<p><code>qwen3.5:4b</code> can think before it answers: it writes reasoning tokens that aren’t part of the answer, and those cost time like any other token. With thinking on, I capped the output at 4,096 tokens. My first try had no cap, and one call was still going after five minutes.</p>
+<p>All 5 calls used the whole budget on thinking, about 14,600 characters each, and <strong>none produced an answer</strong>. Each took about 255 s and used 3.7 Wh on the GPU, 17 times as much as a normal call. Thinking is a real cost lever. Hosted models expose it as an effort setting. Whether it helps has to be measured per task, and on this task, with this model, it didn’t.</p>
+</section>
+<section id="prompt-caching" class="level2">
+<h2 class="anchored" data-anchor-id="prompt-caching">Prompt caching</h2>
+<p>Ollama keeps the work it did on a prompt’s beginning (the KV cache) and reuses it when the next prompt starts the same way. The logs show it:</p>
+<ul>
+<li><strong>Ten repeats of the same customer:</strong> 667 of 671 tokens came from the cache, and reading the prompt took 0.13 s instead of 0.95 s.</li>
+<li><strong>Different customers:</strong> only 163 tokens were reused, even though the 1,300-character system prompt is identical. I haven’t looked into why it stops there.</li>
+</ul>
+<p>Hosted APIs do the same thing and price it: Anthropic, for example, charges cache reads at a tenth of the input price or less. The design rule is the same in both places. Put what never changes first (instructions, schema, examples) and what changes last (this customer’s numbers), and don’t put a timestamp at the top of the prompt.</p>
+</section>
+<section id="cost" class="level2">
+<h2 class="anchored" data-anchor-id="cost">Cost</h2>
+<p>Self-hosted, the cost is GPU time and energy, not tokens. On this laptop, at the throttled speed, the median explanation took <strong>15.6 s of GPU time</strong> and <strong>0.22 Wh</strong> measured by <code>nvidia-smi</code>. About half of that is what the laptop GPU draws when idle, which in a laptop also isn’t free.</p>
+<p>Explaining every one of the 4,335 customers once would take about 18.8 hours and about 1 kWh on this machine. That is fine for a nightly batch and unusable for someone waiting at a screen.</p>
+<p>For a hosted API, the monthly cost is arithmetic on the token counts above: calls × (input tokens × input price + output tokens × output price), with cached input at the cache price. Two cautions. Token counts depend on the tokenizer, so qwen’s 671 and 236 don’t transfer exactly to another model. And output tokens usually cost several times as much as input tokens, so the cheapest lever is the one the latency section already found: shorter answers. Part 6 puts real API numbers next to these.</p>
+</section>
+<section id="what-i-can-answer-now" class="level2">
+<h2 class="anchored" data-anchor-id="what-i-can-answer-now">What I can answer now</h2>
+<ul>
+<li><strong>Why is the same request sometimes 3× slower?</strong> A cold model, a longer answer, a throttled GPU, or the client itself. Here each one was logged, with Ollama’s own timings next to the client’s.</li>
+<li><strong>How do you get reliable JSON out of an LLM?</strong> Constrain decoding to a schema (<code>format</code> in Ollama, structured outputs in hosted APIs), validate it with the same Pydantic model, and design the fields so a program can check them. Validity is guaranteed. Correctness has to be checked, and here 20 of 100 valid answers were wrong in a checkable way.</li>
+<li><strong>How do you estimate the monthly cost of a feature?</strong> Measure tokens in and out per call on real inputs, multiply by calls per month and the price, and remember that latency and cost both follow the output length.</li>
+</ul>
+<p>Next in the series: retrieval. The explanation above only knows the numbers it is given. Part 4 adds documents through a vector database, with checks on what gets ingested and what gets retrieved.</p>
+
+
+</section>
+
+ ]]></description>
+  <category>mlops</category>
+  <category>llm</category>
+  <category>ai</category>
+  <guid>https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-llm-basics/</guid>
+  <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-12-17-mlops-to-llmops-llm-basics/thumbnail.png" medium="image" type="image/png" height="81" width="144"/>
+</item>
 <item>
   <title>MLOps on Databricks, end to end: a churn model from raw files to an API</title>
   <dc:creator>Athos Damiani</dc:creator>
@@ -2182,7 +2599,7 @@ Destroy complete! Resources: 5 destroyed.</code></pre>
 <li><strong>What is drift in IaC?</strong> The real infrastructure no longer matching the code, usually because of a manual change. <code>terraform plan</code> shows it; you either apply to revert it or move the change into the code.</li>
 <li><strong>What should Terraform not own?</strong> Fields that something else changes at run time, like a replica count under an autoscaler. Use <code>ignore_changes</code>, or Terraform and the controller will undo each other.</li>
 </ul>
-<p>Next in the series: what an engineer needs to know about LLMs, with tokens, cost and latency measured.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-llm-basics/">part 3, one LLM call, measured</a>: tokens, latency, cost and structured output.</p>
 
 
 </section>
@@ -2355,7 +2772,7 @@ font-style: inherit;">-</span> max_drop</span></code></pre></div></div>
 <ol type="1">
 <li><a href="../2026-12-15-mlops-to-llmops-kubernetes/">Kubernetes, from a Databricks person’s view</a></li>
 <li><a href="../2026-12-15-mlops-to-llmops-terraform/">Terraform, the bundle for everything else</a></li>
-<li>What an engineer needs to know about LLMs: tokens, cost, latency, structured output</li>
+<li><a href="../2026-12-17-mlops-to-llmops-llm-basics/">One LLM call, measured: tokens, latency, cost, structured output</a></li>
 <li>Retrieval with a vector database, from ingestion checks to a real answer</li>
 <li>Evals: the validation metric you have to design, and the gate that blocks a bad prompt</li>
 <li>API or GPU? Latency and cost, measured</li>
@@ -14335,320 +14752,6 @@ font-style: inherit;">0.1</span>)</span></code></pre></div></div>
   <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-fourier-transform-gif/</guid>
   <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
   <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-fourier-transform-gif/fourier.png" medium="image" type="image/png" height="72" width="144"/>
-</item>
-<item>
-  <title>Gentle introduction to the learning rate parameter</title>
-  <dc:creator>Athos Damiani</dc:creator>
-  <link>https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/</link>
-  <description><![CDATA[ 
-
-
-
-
-
-<p>I found an old <a href="https://gist.github.com/Athospd/97f16d5768ef72e87d2840f524597653">gist</a> on my GitHub about the learning rate. It fits a regression line by gradient descent, and it’s oddly satisfying to watch. A bit insightful too.</p>
-<p><img src="https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/learning_rate.gif" class="img-fluid"></p>
-<p>There are three curves, one for each learning rate:</p>
-<ul>
-<li><strong>orange</strong>: too low (<code>lr = 0.001</code>). Each step is tiny, so after 100 steps the curve is still far from the points.</li>
-<li><strong>red</strong>: too high (<code>lr = 2</code>). Each step overshoots, so the curve swings far from the points before it settles.</li>
-<li><strong>blue</strong>: just right (<code>lr = 0.05</code>). The curve moves steadily toward the points and stays there.</li>
-</ul>
-<section id="the-learning-rate" class="level2">
-<h2 class="anchored" data-anchor-id="the-learning-rate">The learning rate</h2>
-<p>Gradient descent updates the model parameters a little at each step, in the direction that lowers the loss:</p>
-<p><img src="https://latex.codecogs.com/png.latex?%5Ctheta_%7Bt+1%7D%20=%20%5Ctheta_t%20-%20%5Ceta%20%5C,%20%5Cnabla%20L(%5Ctheta_t)"></p>
-<p>The learning rate <img src="https://latex.codecogs.com/png.latex?%5Ceta"> is the size of that step. The optimizer below is Adam, which adapts the step for each parameter, but the learning rate still sets its scale.</p>
-</section>
-<section id="the-code" class="level2">
-<h2 class="anchored" data-anchor-id="the-code">The code</h2>
-<p>The data is the <code>cars</code> dataset: stopping distance (<code>dist</code>) as a function of speed. The model is <code>dist ~ speed + speed^2</code>, written as a linear layer with two inputs.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">library</span>(torch)</span>
-<span id="cb1-2"><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_manual_seed</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)</span>
-<span id="cb1-3"></span>
-<span id="cb1-4">x <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_tensor</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">cbind</span>(cars<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>speed, cars<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>speed<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">^</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>))</span>
-<span id="cb1-5">y <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">torch_tensor</span>(cars<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>dist)<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unsqueeze</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)</span>
-<span id="cb1-6">mse <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nn_mse_loss</span>()</span>
-<span id="cb1-7"></span>
-<span id="cb1-8">model_gen <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(lr) {</span>
-<span id="cb1-9">  lin <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">nn_linear</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>)  <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># b0, b1 and b2</span></span>
-<span id="cb1-10">  opt <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> torch<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">optim_adam</span>(lin<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>parameters, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lr =</span> lr)</span>
-<span id="cb1-11">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">return</span>(<span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">list</span>(<span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lin =</span> lin, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">opt =</span> opt))</span>
-<span id="cb1-12">}</span>
-<span id="cb1-13"></span>
-<span id="cb1-14">model_fit <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">function</span>(model) {</span>
-<span id="cb1-15">  model<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>opt<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">zero_grad</span>()</span>
-<span id="cb1-16"></span>
-<span id="cb1-17">  pred <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> model<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lin</span>(x) <span class="co" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;"># b0 + b1*speed + b2*speed^2</span></span>
-<span id="cb1-18">  custo <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">mse</span>(y, pred)</span>
-<span id="cb1-19">  custo<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">backward</span>()</span>
-<span id="cb1-20">  model<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span>opt<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">step</span>()</span>
-<span id="cb1-21">  <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">return</span>(pred)</span>
-<span id="cb1-22">}</span></code></pre></div></div>
-</div>
-<p>Three copies of the same model, one per learning rate:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">model1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_gen</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>)</span>
-<span id="cb2-2">model2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_gen</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.05</span>)</span>
-<span id="cb2-3">model3 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_gen</span>(<span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.001</span>)</span></code></pre></div></div>
-</div>
-<p>Each iteration takes one optimizer step for each model and draws the three fitted curves. The original gist plots to the screen with <code>Sys.sleep(0.1)</code> between steps. Here <code>gifski::save_gif()</code> records each plot as a frame instead.</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">gifski<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">::</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">save_gif</span>({</span>
-<span id="cb3-2">  <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">for</span> (i <span class="cf" style="color: #003B4F;
-background-color: null;
-font-weight: bold;
-font-style: inherit;">in</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">100</span>) {</span>
-<span id="cb3-3">    pred1 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_fit</span>(model1)</span>
-<span id="cb3-4">    pred2 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_fit</span>(model2)</span>
-<span id="cb3-5">    pred3 <span class="ot" style="color: #003B4F;
-background-color: null;
-font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">model_fit</span>(model3)</span>
-<span id="cb3-6">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">plot</span>(cars, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">main =</span> <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">paste</span>(<span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"step"</span>, i))</span>
-<span id="cb3-7">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lines</span>(x[, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unsqueeze</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>), pred1, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">col =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"red"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lwd =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>)</span>
-<span id="cb3-8">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lines</span>(x[, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unsqueeze</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>), pred2, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">col =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"royalblue"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lwd =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>)</span>
-<span id="cb3-9">    <span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">lines</span>(x[, <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">1</span>]<span class="sc" style="color: #5E5E5E;
-background-color: null;
-font-style: inherit;">$</span><span class="fu" style="color: #4758AB;
-background-color: null;
-font-style: inherit;">unsqueeze</span>(<span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">2</span>), pred3, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">col =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"orange"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">lwd =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">4</span>)</span>
-<span id="cb3-10">  }</span>
-<span id="cb3-11">}, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">gif_file =</span> <span class="st" style="color: #20794D;
-background-color: null;
-font-style: inherit;">"learning_rate.gif"</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">width =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">640</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">height =</span> <span class="dv" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">480</span>, <span class="at" style="color: #657422;
-background-color: null;
-font-style: inherit;">delay =</span> <span class="fl" style="color: #AD0000;
-background-color: null;
-font-style: inherit;">0.1</span>)</span></code></pre></div></div>
-</div>
-<p>Tune your models, folks!</p>
-
-
-</section>
-
- ]]></description>
-  <category>concepts</category>
-  <category>deep learning</category>
-  <category>torch</category>
-  <category>r</category>
-  <category>optimization</category>
-  <guid>https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/</guid>
-  <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
-  <media:content url="https://athospd.github.io/athosdamiani/posts/2026-11-20-learning-rate/learning_rate.png" medium="image" type="image/png" height="108" width="144"/>
 </item>
 </channel>
 </rss>

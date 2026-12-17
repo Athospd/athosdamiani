@@ -657,7 +657,7 @@ Destroy complete! Resources: 5 destroyed.</code></pre>
 <li><strong>What is drift in IaC?</strong> The real infrastructure no longer matching the code, usually because of a manual change. <code>terraform plan</code> shows it; you either apply to revert it or move the change into the code.</li>
 <li><strong>What should Terraform not own?</strong> Fields that something else changes at run time, like a replica count under an autoscaler. Use <code>ignore_changes</code>, or Terraform and the controller will undo each other.</li>
 </ul>
-<p>Next in the series: what an engineer needs to know about LLMs, with tokens, cost and latency measured.</p>
+<p>Next in the series: <a href="../2026-12-17-mlops-to-llmops-llm-basics/">part 3, one LLM call, measured</a>: tokens, latency, cost and structured output.</p>
 
 
 </section>

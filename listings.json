@@ -1,7 +1,8 @@
 [
   {
-    "listing": "/index.html",
+    "listing": "/blog.html",
     "items": [
+      "/posts/2026-12-17-mlops-to-llmops-llm-basics/index.html",
       "/posts/2026-12-15-mlops-on-databricks/index.html",
       "/posts/2026-12-15-mlops-to-llmops-kubernetes/index.html",
       "/posts/2026-12-15-mlops-to-llmops-terraform/index.html",
@@ -42,8 +43,9 @@
     ]
   },
   {
-    "listing": "/blog.html",
+    "listing": "/index.html",
     "items": [
+      "/posts/2026-12-17-mlops-to-llmops-llm-basics/index.html",
       "/posts/2026-12-15-mlops-on-databricks/index.html",
       "/posts/2026-12-15-mlops-to-llmops-kubernetes/index.html",
       "/posts/2026-12-15-mlops-to-llmops-terraform/index.html",
